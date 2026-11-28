@@ -24,7 +24,7 @@
     #${PANEL} .wn-head span { flex: 1; }
     #${PANEL} .wn-close { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; opacity: .6; }
     #${PANEL} .wn-close:hover { opacity: 1; background: rgba(128,128,128,.15); }
-    #${PANEL} .wn-body { overflow-y: auto; padding: 0 18px 8px; }
+    #${PANEL} .wn-body { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0 18px 8px; }
     #${PANEL} .wn-ver { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 2px; font-size: 14px; font-weight: 600; }
     #${PANEL} .wn-ver small { font-size: 11px; font-weight: 400; opacity: .6; }
     #${PANEL} .wn-h { margin: 8px 0 2px; font-size: 12px; font-weight: 600; opacity: .75; }
@@ -131,6 +131,9 @@
     // 設定画面(Radix のダイアログ)の上で開いたとき、パネルを押してもダイアログが閉じないように
     // (Radix は document の pointerdown(bubble)で「外を押した」と判断する)
     panel.addEventListener('pointerdown', (e) => e.stopPropagation());
+    // Muse はダイアログやメニューを開いている間、ページのスクロールを止める(document で wheel・touchmove を取り消す)。
+    // パネルの中のスクロールまで止められないよう、パネルの外へは伝えない(スクロールそのものはブラウザーが行う)
+    for (const t of ['wheel', 'touchmove']) panel.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
     panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.stopPropagation(); hide(true); }
     });
