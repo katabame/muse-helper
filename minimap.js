@@ -3,12 +3,14 @@
 // - 今見えている範囲を枠で示す。印を押すとそのメッセージへ、帯のほかの場所を押す(ドラッグする)とその位置へスクロールする
 // - 位置は、メッセージの列のスクロール全体に対する割合。Muse のメッセージの列は下から積む(column-reverse)ので、
 //   scrollTop は一番下で 0、上へ行くほど負になる。向きを見て計算する
-// - 設定の「ミニマップ」(museMinimap)でオフにできる。画面が狭いとき(640px 未満)とスクロールしないほど短い会話では出さない
+// - 設定の「ミニマップ」(museMinimap)でオフにできる。チャット以外の画面(フィード・ライブラリなど)、画面が狭いとき(640px 未満)、
+//   スクロールしないほど短い会話では出さない
 MuseHelper.feature('minimap', () => {
   'use strict';
   const M = MuseHelper;
   const KEY = M.MINIMAP_KEY;
   const BAR = 'muse-helper-minimap';
+  const HIDE_SB = 'data-muse-minimap'; // ミニマップを出している間、メッセージの列に付けて Muse のスクロールバーを隠す
 
   let enabled = true;
   let marked = new Set(); // ブックマークしたメッセージの ID
@@ -27,7 +29,9 @@ MuseHelper.feature('minimap', () => {
     #${BAR} .mm-mark.mm-bm { left: 0; right: 0; background: #f5a524; }
     #${BAR} .mm-mark:hover { left: -2px; right: -2px; }
     #${BAR} .mm-view { position: absolute; left: -2px; right: -2px; min-height: 6px; box-sizing: border-box; border-radius: 3px;
-      border: 1px solid rgba(128,128,128,.6); background: rgba(128,128,128,.14); pointer-events: none; }`;
+      border: 1px solid rgba(128,128,128,.6); background: rgba(128,128,128,.14); pointer-events: none; }
+    [${HIDE_SB}] { scrollbar-width: none !important; }
+    [${HIDE_SB}]::-webkit-scrollbar { display: none !important; }`;
   document.documentElement.appendChild(style);
 
   // メッセージの列(スクロールする要素)
@@ -101,7 +105,11 @@ MuseHelper.feature('minimap', () => {
     s.scrollTo({ top: to, behavior: 'auto' });
   }
 
-  const hideBar = () => { if (bar) bar.style.display = 'none'; };
+  // 帯を隠すときは、Muse のスクロールバーも元に戻す
+  const hideBar = () => {
+    if (bar) bar.style.display = 'none';
+    if (scroller) scroller.removeAttribute(HIDE_SB);
+  };
 
   // 見えている範囲の枠(スクロールのたびに)
   function renderView() {
@@ -117,18 +125,21 @@ MuseHelper.feature('minimap', () => {
     if (!M.alive()) return;
     const s = findScroller();
     if (s !== scroller) {
-      if (scroller) scroller.removeEventListener('scroll', onScroll);
+      if (scroller) { scroller.removeEventListener('scroll', onScroll); scroller.removeAttribute(HIDE_SB); }
       scroller = s;
       if (s) s.addEventListener('scroll', onScroll, { passive: true });
       sig = '';
     }
-    if (!enabled || !s || innerWidth < 640 || s.scrollHeight <= s.clientHeight + 40) { hideBar(); sig = ''; return; }
+    // チャット(メイン・サイド)の画面だけ。フィードやライブラリなどでは、裏に会話のメッセージが残っているが入力欄がない
+    const chat = !!document.querySelector('[data-hatch-shell-composer-layer]');
+    if (!enabled || !chat || !s || innerWidth < 640 || s.scrollHeight <= s.clientHeight + 40) { hideBar(); sig = ''; return; }
     if (!bar) build();
     const p = place(s);
     if (p.height < 80) { hideBar(); sig = ''; return; }
     const list = M.messages();
     const next = [p.top, p.left, p.height, s.scrollHeight, list.length, list[0] && list[0].id, list.length && list[list.length - 1].id, [...marked].join()].join('|');
     bar.style.display = '';
+    if (!s.hasAttribute(HIDE_SB)) s.setAttribute(HIDE_SB, '');
     if (next !== sig) {
       sig = next;
       Object.assign(bar.style, { top: `${p.top}px`, left: `${p.left}px`, height: `${p.height}px` });
