@@ -14,6 +14,7 @@
   let state = null;
   let autoStatus = null; // usage-main.js からの自動更新の状態 { auto, lastFetchAt, lastError, intervalMs }
   let update = null; // GitHub Releases の確認結果(background.js が保存)
+  let updater = null; // 自動更新のフォルダの設定 { folder, at }(updater.js が保存)
   let history = []; // [{ used, at }] 使用率の記録
   const PACE_BADGE_KEY = MuseHelper.PACE_BADGE_KEY;
   let showPace = true; // オーバーレイに使用ペースの行を出すか(設定画面で切り替え)
@@ -159,9 +160,7 @@
     small.style.cssText = 'opacity:.75;font-size:11px;white-space:nowrap';
     warn = document.createElement('div');
     warn.style.cssText = 'margin-top:3px;font-size:11px;font-weight:600;color:#fbbf24;white-space:nowrap;display:none';
-    upd = document.createElement('a');
-    upd.target = '_blank';
-    upd.rel = 'noopener';
+    upd = document.createElement('a'); // 新しい版の zip をダウンロードする(同じタブで開いてもページは移動しない)
     upd.style.cssText =
       'display:none;margin-top:3px;font-size:11px;font-weight:600;color:#93c5fd;' +
       'text-decoration:none;white-space:nowrap;cursor:pointer';
@@ -171,7 +170,13 @@
     autoRow = document.createElement('div');
     autoRow.style.cssText = 'margin-top:3px;font-size:11px;white-space:nowrap;display:none;color:#c4b5fd';
     upd.addEventListener('click', (e) => {
-      if (!MuseHelper.diskNewer(update)) return; // リリースページを開く(リンクのまま)
+      if (!MuseHelper.diskNewer(update)) {
+        // 自動更新のフォルダを設定してあれば、自動更新のウィンドウを開く。なければ zip をダウンロードする(リンクのまま)
+        if (!autoUpdate()) return;
+        e.preventDefault();
+        try { chrome.runtime.sendMessage({ type: 'museOpenUpdater', tag: update.latest }); } catch (err) {}
+        return;
+      }
       e.preventDefault();
       upd.textContent = '⬆ 再読み込みしています…';
       MuseHelper.reloadToUpdate();
@@ -219,6 +224,9 @@
 
   const ago = MuseHelper.ago;
 
+  // 新しい版を自動更新(updater.html)で入れられるか(フォルダから読み込んだ拡張機能で、フォルダを設定してある)
+  const autoUpdate = () => !!(updater && updater.folder && update && update.unpacked);
+
   function renderUpdate() {
     const cur = MuseHelper.version();
     if (MuseHelper.diskNewer(update)) {
@@ -228,11 +236,13 @@
       upd.title = 'Muse Helper を再読み込みし、muse.ai のタブを読み込み直して新しい版にします';
       upd.style.display = 'block';
     } else if (update && update.latest && MuseHelper.isNewer(update.latest, cur)) {
-      upd.textContent = `⬆ ${update.latest} があります(現在 v${cur})`;
-      upd.href = update.url || MuseHelper.RELEASES_URL;
-      upd.title = update.unpacked
-        ? 'クリックでリリースページを開きます。インストールしたフォルダを新しくすると(git pull など)、ここから再読み込みで更新できます'
-        : 'クリックでリリースページを開きます';
+      upd.textContent = `⬆ ${update.latest} があります — クリックで${autoUpdate() ? '更新' : 'ダウンロード'}`;
+      upd.href = MuseHelper.zipUrl(update.latest);
+      upd.title = autoUpdate()
+        ? `${update.latest} をダウンロードして「${updater.folder}」に展開し、自動で再読み込みします(現在 v${cur}。変更点は更新後に表示します)`
+        : update.unpacked
+        ? `${update.latest} の zip をダウンロードします(現在 v${cur})。展開してインストールしたフォルダに上書きすると、ここから再読み込みで更新できます(変更点は更新後に表示します)`
+        : `${update.latest} の zip をダウンロードします(現在 v${cur})`;
       upd.style.display = 'block';
     } else {
       upd.style.display = 'none';
@@ -571,12 +581,13 @@
   }
 
   try {
-    chrome.storage.local.get([STORE_KEY, POS_KEY, POS_MODE_KEY, HISTORY_KEY, PACE_BADGE_KEY, COMPACT_KEY, MuseHelper.UPDATE_KEY], (v) => {
+    chrome.storage.local.get([STORE_KEY, POS_KEY, POS_MODE_KEY, HISTORY_KEY, PACE_BADGE_KEY, COMPACT_KEY, MuseHelper.UPDATE_KEY, MuseHelper.UPDATER_KEY], (v) => {
       showPace = !(v && v[PACE_BADGE_KEY] === false);
       compact = !!(v && v[COMPACT_KEY]);
       if (v && v[STORE_KEY]) state = v[STORE_KEY];
       if (v && Array.isArray(v[HISTORY_KEY])) history = v[HISTORY_KEY];
       update = (v && v[MuseHelper.UPDATE_KEY]) || null;
+      updater = (v && v[MuseHelper.UPDATER_KEY]) || null;
       start();
       pos = (v && v[POS_KEY]) || null;
       posMode = v && v[POS_MODE_KEY] === 'rel' ? 'rel' : 'abs';
@@ -585,6 +596,7 @@
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (changes[MuseHelper.UPDATE_KEY]) update = changes[MuseHelper.UPDATE_KEY].newValue || null;
+      if (changes[MuseHelper.UPDATER_KEY]) updater = changes[MuseHelper.UPDATER_KEY].newValue || null;
       // 他のタブで読み取った値も反映する
       if (changes[STORE_KEY] && changes[STORE_KEY].newValue) state = changes[STORE_KEY].newValue;
       if (changes[HISTORY_KEY] && Array.isArray(changes[HISTORY_KEY].newValue)) history = changes[HISTORY_KEY].newValue;
@@ -596,7 +608,7 @@
         if (changes[POS_MODE_KEY]) posMode = changes[POS_MODE_KEY].newValue === 'rel' ? 'rel' : 'abs';
         applyPos();
       }
-      if (el && (changes[MuseHelper.UPDATE_KEY] || changes[STORE_KEY] || changes[HISTORY_KEY] || changes[TS_FMT_KEY] || changes[PACE_BADGE_KEY] || changes[COMPACT_KEY])) render();
+      if (el && (changes[MuseHelper.UPDATE_KEY] || changes[MuseHelper.UPDATER_KEY] || changes[STORE_KEY] || changes[HISTORY_KEY] || changes[TS_FMT_KEY] || changes[PACE_BADGE_KEY] || changes[COMPACT_KEY])) render();
     });
   } catch (e) {
     start();

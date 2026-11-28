@@ -10,7 +10,7 @@
     "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
-  "host_permissions": ["https://api.github.com/*"],
+  "host_permissions": ["https://api.github.com/*", "https://codeload.github.com/*"],
   "web_accessible_resources": [
     { "resources": ["icons/icon16.png"], "matches": ["https://muse.ai/*"] }
   ],

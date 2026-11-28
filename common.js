@@ -473,6 +473,11 @@ globalThis.MuseHelper = (() => {
     API_LATEST: `https://api.github.com/repos/${REPO}/releases/latest`,
     API_RELEASES: `https://api.github.com/repos/${REPO}/releases?per_page=30`,
     RELEASES_URL: `https://github.com/${REPO}/releases/latest`,
+    // その版の zip(Releases の「Source code (zip)」と同じもの)。変更点は更新後に whatsnew.js が表示するので、リリースページを経由しない
+    // 自動更新(updater.html)が取りに行く zip(codeload は CORS がないので、拡張機能のページから host_permissions で読む)
+    codeloadUrl: (tag) => `https://codeload.github.com/${REPO}/zip/refs/tags/${encodeURIComponent(tag)}`,
+    UPDATER_KEY: 'museUpdater', // { folder: フォルダ名, at } 自動更新で展開するフォルダを選んであるか(フォルダそのものは updater.html の IndexedDB)
+    zipUrl: (tag) => `https://github.com/${REPO}/archive/refs/tags/${encodeURIComponent(tag)}.zip`,
 
     version: () => VERSION,
 

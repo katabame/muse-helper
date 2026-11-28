@@ -15,6 +15,7 @@
   let tsMode = 'abs';
   const normMode = (v) => (v === 'rel' || v === 'both' ? v : 'abs');
   let update = null; // background.js が保存する GitHub Releases の確認結果
+  let updater = null; // 自動更新のフォルダの設定 { folder, at }(updater.js が保存)
   let checking = false;
   let usage = null; // content.js が保存する使用率 { used, reset, at, ... }
   let history = []; // 使用率の記録 [{ used, at }]
@@ -824,7 +825,7 @@
 
   // ---------- バックアップ ----------
   // muse で始まるキーをまとめて JSON に。アップデート確認の結果と通知済みの記録は含めない
-  const BACKUP_SKIP = [MuseHelper.UPDATE_KEY, MuseHelper.NOTIFIED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.WHATS_NEW_KEY];
+  const BACKUP_SKIP = [MuseHelper.UPDATE_KEY, MuseHelper.NOTIFIED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.WHATS_NEW_KEY, MuseHelper.UPDATER_KEY];
   const backupKey = (k) => /^muse/.test(k) && !BACKUP_SKIP.includes(k);
 
   function buildBackupSection() {
@@ -1161,7 +1162,7 @@
 
   const reloadText = () => {
     if (!devReload || !devReload.at) return 'Muse Helper を再読み込みし、muse.ai のタブを読み込み直します';
-    const by = devReload.by === 'auto' ? 'ファイルの変更を検出' : 'ボタン';
+    const by = devReload.by === 'auto' ? 'ファイルの変更を検出' : devReload.by === 'update' ? '自動更新' : 'ボタン';
     return `最後の再読み込み: ${MuseHelper.ago(Date.now() - devReload.at)}(${by})`;
   };
 
@@ -1370,9 +1371,8 @@
     status.firstChild.querySelector('.text-subheadline').classList.add('muse-helper-upd-status');
 
     const link = el('a', 'muse-helper-upd-link box-border flex min-w-0 items-center self-stretch min-h-[44px] rounded-12 px-3 hover:bg-fill-secondary-elevated');
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.appendChild(texts('リリースページを開く', 'ダウンロードして読み込み直すと更新できます'));
+    // 新しい版の zip をダウンロードする(同じタブで開いてもページは移動しない)
+    link.appendChild(texts('ダウンロード', ''));
     const linkDivider = divider();
     linkDivider.classList.add('muse-helper-upd-link-divider');
 
@@ -1419,12 +1419,22 @@
     const reloadDivider = divider();
     reloadDivider.classList.add('muse-helper-upd-reload-divider');
 
+    // 自動更新: 新しい版をダウンロードしてフォルダに展開し、再読み込みする(updater.html)
+    const openUpdater = (t) => { try { chrome.runtime.sendMessage({ type: 'museOpenUpdater', tag: t || '' }); } catch (e) {} };
+    const auto = actionRow('muse-helper-upd-auto', 'button', '更新', '', () => { if (update && update.latest) openUpdater(update.latest); });
+    auto.querySelector('.text-subheadline').style.color = '#2a78d6';
+    const autoDivider = divider();
+    autoDivider.classList.add('muse-helper-upd-auto-divider');
+    const folder = actionRow('muse-helper-upd-folder', 'button', '自動更新のフォルダ', '', () => openUpdater(''));
+    const folderDivider = divider();
+    folderDivider.classList.add('muse-helper-upd-folder-divider');
+
     // この版の変更点(whatsnew.js)
     const notes = actionRow('muse-helper-upd-notes', 'button', 'この版の変更点', 'GitHub のリリースノートを表示します', () => {
       if (MuseHelper.whatsNew) MuseHelper.whatsNew.show();
     });
 
-    card.append(status, reloadDivider, reload, linkDivider, link, divider(), btn, divider(), notes);
+    card.append(status, reloadDivider, reload, autoDivider, auto, linkDivider, link, divider(), btn, folderDivider, folder, divider(), notes);
     wrap.appendChild(card);
     return wrap;
   }
@@ -1459,13 +1469,37 @@
       pane.querySelector('.muse-helper-upd-reload-divider').style.display = disk ? '' : 'none';
       if (disk) reload.querySelector('.text-subheadline').textContent = `再読み込みして v${u.disk} に更新`;
     }
-    link.href = (u && u.url) || MuseHelper.RELEASES_URL;
-    link.style.display = has && !disk ? '' : 'none';
-    linkDivider.style.display = has && !disk ? '' : 'none';
+    if (has) {
+      link.href = MuseHelper.zipUrl(u.latest);
+      link.querySelector('.text-subheadline').textContent = `${u.latest} をダウンロード(zip)`;
+    }
+    // 自動更新のフォルダを設定してあれば「更新」、なければ zip のダウンロード
+    const auto = !!(updater && updater.folder && u && u.unpacked);
+    link.style.display = has && !disk && !auto ? '' : 'none';
+    linkDivider.style.display = has && !disk && !auto ? '' : 'none';
+    const autoRow = pane.querySelector('.muse-helper-upd-auto');
+    if (autoRow) {
+      autoRow.style.display = has && !disk && auto ? '' : 'none';
+      pane.querySelector('.muse-helper-upd-auto-divider').style.display = has && !disk && auto ? '' : 'none';
+      if (has && auto) {
+        autoRow.querySelector('.text-subheadline').textContent = `${u.latest} に更新`;
+        autoRow.querySelector('.text-caption-1').textContent = `ダウンロードして「${updater.folder}」に展開し、自動で再読み込みします。変更点は更新後に表示します`;
+      }
+    }
+    // 自動更新のフォルダ(フォルダから読み込んだ拡張機能のときだけ)
+    const folderRow = pane.querySelector('.muse-helper-upd-folder');
+    if (folderRow) {
+      const show = !!(u && u.unpacked);
+      folderRow.style.display = show ? '' : 'none';
+      pane.querySelector('.muse-helper-upd-folder-divider').style.display = show ? '' : 'none';
+      folderRow.querySelector('.text-caption-1').textContent = updater && updater.folder
+        ? `「${updater.folder}」に展開します(押して変更・解除)`
+        : '未設定 — インストールしたフォルダを選んでおくと、新しい版をボタン1つで更新できます(git で管理しているフォルダは除く)';
+    }
     const linkSub = link.querySelector('.text-caption-1');
     if (linkSub) linkSub.textContent = u && u.unpacked
-      ? 'インストールしたフォルダを新しくすると(git pull や zip の上書き)、数秒でここに「再読み込みして更新」が出ます'
-      : 'ダウンロードして読み込み直すと更新できます';
+      ? '展開してインストールしたフォルダに上書きすると(git pull でも可)、数秒でここに「再読み込みして更新」が出ます。変更点は更新後に表示します'
+      : '展開して読み込み直すと更新できます。変更点は更新後に表示します';
     btnTitle.textContent = checking ? '確認中…' : '今すぐ確認';
     // 確認の間隔(上級者モードで変えていればその値)
     const a = MuseHelper.advanced(adv), L = MuseHelper.advancedLabel;
@@ -1588,7 +1622,7 @@
   try {
     chrome.storage.local.get([TS_FMT_KEY, TS_MODE_KEY, MuseHelper.UPDATE_KEY, MuseHelper.USAGE_KEY, MuseHelper.HISTORY_KEY, MuseHelper.PACE_BADGE_KEY,
       MuseHelper.DRAFTS_KEY, MuseHelper.DRAFTS_ENABLED_KEY, MuseHelper.DEV_MODE_KEY, MuseHelper.ADVANCED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.SEND_KEY_KEY, MuseHelper.BOOKMARKS_KEY, MuseHelper.SNIPPETS_KEY, MuseHelper.ACTIVITY_KEY, MuseHelper.CHAT_WIDTH_KEY, MuseHelper.FONT_SCALE_KEY,
-      MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, ...Object.keys(prefs)], (v) => {
+      MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.UPDATER_KEY, ...Object.keys(prefs)], (v) => {
       applyLayoutValues(v || {});
       bookmarkCount = Object.keys((v && v[MuseHelper.BOOKMARKS_KEY]) || {}).length;
       for (const k of Object.keys(prefs)) prefs[k] = prefValue(k, v && v[k]);
@@ -1608,6 +1642,7 @@
       usage = (v && v[MuseHelper.USAGE_KEY]) || null;
       history = (v && Array.isArray(v[MuseHelper.HISTORY_KEY]) && v[MuseHelper.HISTORY_KEY]) || [];
       update = (v && v[MuseHelper.UPDATE_KEY]) || null;
+      updater = (v && v[MuseHelper.UPDATER_KEY]) || null;
       syncAll(syncPane);
     });
     chrome.storage.onChanged.addListener((changes, area) => {
@@ -1635,8 +1670,9 @@
         bookmarkCount = Object.keys(changes[MuseHelper.BOOKMARKS_KEY].newValue || {}).length;
         syncAll(syncBookmarks);
       }
-      if (area === 'local' && changes[MuseHelper.UPDATE_KEY]) {
-        update = changes[MuseHelper.UPDATE_KEY].newValue || null;
+      if (area === 'local' && (changes[MuseHelper.UPDATE_KEY] || changes[MuseHelper.UPDATER_KEY])) {
+        if (changes[MuseHelper.UPDATE_KEY]) update = changes[MuseHelper.UPDATE_KEY].newValue || null;
+        if (changes[MuseHelper.UPDATER_KEY]) updater = changes[MuseHelper.UPDATER_KEY].newValue || null;
         syncAll(syncUpdate);
       }
       if (area === 'local' && (changes[MuseHelper.DRAFTS_KEY] || changes[MuseHelper.DRAFTS_ENABLED_KEY])) {

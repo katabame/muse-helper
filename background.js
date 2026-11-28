@@ -80,6 +80,7 @@ async function devHash() {
 // intervalMs: タブの確認の間隔(上級者モード)。複数のタブから頼まれても、この間隔に1回だけ確かめる
 async function devCheck(intervalMs) {
   if (devChecking) return devChecking;
+  if (await updating()) return { changed: false }; // 自動更新でファイルを書き込んでいる途中は、途中の状態で再読み込みしない
   const gap = Math.min(5000, Math.max(400, (Number(intervalMs) || 1500) - 200)); // タイマーのずれのぶん少し短く
   if (Date.now() - devLastAt < gap) return { changed: false };
   devChecking = (async () => {
@@ -114,9 +115,14 @@ async function isUnpacked() {
   try { return (await chrome.management.getSelf()).installType === 'development'; } catch (e) {}
   return !chrome.runtime.getManifest().update_url;
 }
+// 自動更新でファイルを書き込んでいる途中か(updater.js が museUpdating で知らせる)
+const UPDATING_KEY = 'museUpdating';
+async function updating() {
+  try { return ((await chrome.storage.session.get(UPDATING_KEY))[UPDATING_KEY] || 0) > Date.now(); } catch (e) { return false; }
+}
 // 拡張機能を再読み込みする(開いている muse.ai のタブは、content.js が古いスクリプトになったことに気づいて読み込み直す)
-async function reloadSelf() {
-  await recordReload('manual');
+async function reloadSelf(by) {
+  await recordReload(by === 'update' ? 'update' : 'manual');
   chrome.runtime.reload();
 }
 // 再読み込みした時刻を残す(設定画面の「開発者向け」に「最後の再読み込み」として出す)
@@ -313,10 +319,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     releaseNotes(msg.from, msg.to).then(sendResponse);
     return true;
   }
-  // 「再読み込みして更新」
+  // 「再読み込みして更新」(by: 'update' は自動更新の書き込みのあと)
   if (msg && msg.type === 'museReloadSelf') {
-    reloadSelf();
+    reloadSelf(msg.by);
     return;
+  }
+  // 自動更新のウィンドウを開く(tag があればその版に更新、なければフォルダの設定だけ)
+  if (msg && msg.type === 'museOpenUpdater') {
+    const q = msg.tag ? `?tag=${encodeURIComponent(msg.tag)}` : '';
+    chrome.windows.create({ url: chrome.runtime.getURL('updater.html' + q), type: 'popup', width: 520, height: 520 });
+    return;
+  }
+  // 自動更新でファイルを書き込んでいる間(on: true)は、デベロッパーモードの自動の再読み込みを止める(最長2分)
+  if (msg && msg.type === 'museUpdating') {
+    chrome.storage.session.set({ [UPDATING_KEY]: msg.on ? Date.now() + 120000 : 0 }).then(() => sendResponse(true));
+    return true;
   }
   if (msg && msg.type === 'museNotify' && msg.id && msg.title) {
     notify(msg, msg.focusTab ? sender.tab : null).then(sendResponse);
