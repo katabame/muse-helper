@@ -6,6 +6,9 @@
 // - 右上の「招待」ボタンと、左下の「Museアプリをダウンロード」ボタンを隠す(既定は表示)
 // - 会話の途中に Muse が出す時刻の区切り(「19:59」「11月25日 16:38」)と、メッセージのメニュー(「…」・右クリック)の上部の日時
 //   (「今日20:37」)を、設定の時刻の表記(12時間表記なら「4:38 pm」)に合わせる
+// - 画面上部の中央のアシスタント(アイコンと名前)を、左上の「チャット」ボタンの下に移す(既定は中央。左に余白があるときだけ)。
+//   Muse はアイコンを別の層(position: fixed)に描き、見出しの中の場所取りの要素(幅 w-28)の位置に合わせて動かすので、
+//   場所取りの要素を含む枠に属性(data-muse-assist-slot)を付けて CSS で左下へ寄せると、アイコンも付いてくる
 // - 会話の一覧(サイドバー)の行にマウスを乗せたときの日時(「1h」「Wed」「Nov 17」)を日本語(「1時間」「水曜日」「11月17日」)にする
 MuseHelper.feature('layout', () => {
   'use strict';
@@ -20,6 +23,7 @@ MuseHelper.feature('layout', () => {
   let collapse = false;
   let hideInvite = false;
   let hideAppDownload = false;
+  let assistantLeft = false;
   const expanded = new Set(); // 開いたメッセージの ID
 
   const style = document.createElement('style');
@@ -125,7 +129,44 @@ MuseHelper.feature('layout', () => {
     }
   }
   // 「20m」→「21m」のような更新は文字だけが変わり、下の MutationObserver(要素の追加・削除)では気づけないので、400ms ごとにも確かめる
-  M.everyTick(() => { if (M.alive()) localizeRows(); });
+  M.everyTick(() => { if (M.alive()) { localizeRows(); placeAssistant(); } });
+
+  // ---------- アシスタントを左上に ----------
+  const SLOT = 'data-muse-assist-slot';
+  const ASSIST_ON = 'data-muse-assist-left';
+  const BOX_W = 112; // 場所取りの要素の幅(w-28)
+  const assistStyle = document.createElement('style');
+  assistStyle.textContent = `
+    html[${ASSIST_ON}] [${SLOT}] { position: absolute !important; left: 0 !important; margin: 0 !important; max-width: none !important;
+      width: var(--muse-assist-w) !important; padding: 56px 8px 0 var(--muse-assist-pl) !important; justify-content: flex-start !important; }`;
+  document.documentElement.appendChild(assistStyle);
+  function placeAssistant() {
+    const root = document.documentElement;
+    const lead = document.querySelector('[data-testid="hatch-chat-leading-controls"]');
+    const head = lead && lead.parentElement;
+    const slot = head && [...head.children].find((k) => k !== lead && k.querySelector('[class*="min-h-[88px]"]'));
+    let ok = false;
+    if (assistantLeft && slot) {
+      if (!slot.hasAttribute(SLOT)) slot.setAttribute(SLOT, '');
+      // 左の余白に収まるときだけ(メッセージの列や入力欄に重なるなら中央のまま)
+      const lr = lead.getBoundingClientRect();
+      const input = M.composerInput && M.composerInput();
+      const card = input && M.composerLayout(input).card;
+      const colLeft = card ? card.getBoundingClientRect().left : Infinity;
+      ok = lr.width > 0 && lr.left + BOX_W + 8 <= colLeft + 4;
+      if (ok) {
+        const pl = Math.round(lr.left - head.getBoundingClientRect().left);
+        // 変わったときだけ書く(毎回書くとスタイルの再計算が起きる)
+        if (root.style.getPropertyValue('--muse-assist-pl') !== `${pl}px`) {
+          root.style.setProperty('--muse-assist-pl', `${pl}px`);
+          root.style.setProperty('--muse-assist-w', `${pl + BOX_W + 8}px`);
+        }
+      }
+    }
+    if (ok) { if (!root.hasAttribute(ASSIST_ON)) root.setAttribute(ASSIST_ON, ''); }
+    else if (root.hasAttribute(ASSIST_ON)) root.removeAttribute(ASSIST_ON);
+  }
+  addEventListener('resize', () => { if (M.alive()) placeAssistant(); });
 
   // 設定で表記を変えたとき(content.js が <html> の data-muse-ts-format を変える)
   new MutationObserver(convertTimes).observe(document.documentElement, { attributes: true, attributeFilter: ['data-muse-ts-format'] });
@@ -207,24 +248,27 @@ MuseHelper.feature('layout', () => {
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   try {
-    const K = [M.CHAT_WIDTH_KEY, M.FONT_SCALE_KEY, M.COLLAPSE_KEY, M.HIDE_INVITE_KEY, M.HIDE_APP_DOWNLOAD_KEY];
+    const K = [M.CHAT_WIDTH_KEY, M.FONT_SCALE_KEY, M.COLLAPSE_KEY, M.HIDE_INVITE_KEY, M.HIDE_APP_DOWNLOAD_KEY, M.ASSISTANT_LEFT_KEY];
     const apply = (k, v) => {
       if (k === M.CHAT_WIDTH_KEY) width = WIDTH[v] !== undefined ? v : 'default';
       if (k === M.FONT_SCALE_KEY) scale = [80, 90, 100, 110, 125].includes(v) ? v : 100;
       if (k === M.COLLAPSE_KEY) collapse = v === true;
       if (k === M.HIDE_INVITE_KEY) hideInvite = v === true;
       if (k === M.HIDE_APP_DOWNLOAD_KEY) hideAppDownload = v === true;
+      if (k === M.ASSISTANT_LEFT_KEY) assistantLeft = v === true;
     };
     chrome.storage.local.get(K, (v) => {
       K.forEach((k) => apply(k, v && v[k]));
       applyStyle();
       scan();
+      placeAssistant();
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local' || !K.some((k) => changes[k])) return;
       K.forEach((k) => { if (changes[k]) apply(k, changes[k].newValue); });
       applyStyle();
       scan();
+      placeAssistant();
     });
   } catch (e) {}
 });

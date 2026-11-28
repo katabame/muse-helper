@@ -115,6 +115,27 @@ async function isUnpacked() {
   try { return (await chrome.management.getSelf()).installType === 'development'; } catch (e) {}
   return !chrome.runtime.getManifest().update_url;
 }
+// 自動更新のウィンドウを開く。すでに開いていれば、新しく開かずに前に出す(2つのウィンドウが同時に書き込まないように)
+const UPDATER_WIN_KEY = 'museUpdaterWindow';
+async function openUpdater(tag) {
+  const url = chrome.runtime.getURL('updater.html' + (tag ? `?tag=${encodeURIComponent(tag)}` : ''));
+  try {
+    const id = (await chrome.storage.session.get(UPDATER_WIN_KEY))[UPDATER_WIN_KEY];
+    if (id != null) {
+      const w = await chrome.windows.get(id, { populate: true }).catch(() => null);
+      if (w) {
+        // 頼まれた内容(設定だけ / 版の指定)が違えば、書き込みの途中でないときだけ開き直す
+        const tab = w.tabs && w.tabs[0];
+        if (tab && tab.url !== url && !(await updating())) await chrome.tabs.update(tab.id, { url });
+        await chrome.windows.update(id, { focused: true });
+        return;
+      }
+    }
+  } catch (e) {}
+  const w = await chrome.windows.create({ url, type: 'popup', width: 520, height: 520 });
+  try { await chrome.storage.session.set({ [UPDATER_WIN_KEY]: w.id }); } catch (e) {}
+}
+
 // 自動更新でファイルを書き込んでいる途中か(updater.js が museUpdating で知らせる)
 const UPDATING_KEY = 'museUpdating';
 async function updating() {
@@ -326,8 +347,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   // 自動更新のウィンドウを開く(tag があればその版に更新、なければフォルダの設定だけ)
   if (msg && msg.type === 'museOpenUpdater') {
-    const q = msg.tag ? `?tag=${encodeURIComponent(msg.tag)}` : '';
-    chrome.windows.create({ url: chrome.runtime.getURL('updater.html' + q), type: 'popup', width: 520, height: 520 });
+    openUpdater(msg.tag);
     return;
   }
   // 自動更新でファイルを書き込んでいる間(on: true)は、デベロッパーモードの自動の再読み込みを止める(最長2分)

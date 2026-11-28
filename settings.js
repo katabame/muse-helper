@@ -42,6 +42,7 @@
     [MuseHelper.HIDE_INVITE_KEY]: false,
     [MuseHelper.HIDE_APP_DOWNLOAD_KEY]: false,
     [MuseHelper.MINIMAP_KEY]: true,
+    [MuseHelper.ASSISTANT_LEFT_KEY]: false,
     [MuseHelper.SIDEBAR_BADGE_KEY]: true,
     [MuseHelper.BOOKMARK_AUTOLOAD_KEY]: true,
   };
@@ -239,6 +240,9 @@
     const viewExtras = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
     viewExtras.appendChild(prefSwitch(MuseHelper.COLLAPSE_KEY, '長いメッセージを折りたたむ',
       'とても長いメッセージを途中まで表示し、時刻の横の「全文を表示」で開きます。表示が崩れる場合はオフにしてください'));
+    viewExtras.appendChild(divider());
+    viewExtras.appendChild(prefSwitch(MuseHelper.ASSISTANT_LEFT_KEY, `${MuseHelper.otherName()}を左上に表示`,
+      `画面上部の中央に出る${MuseHelper.otherName()}のアイコンと名前を、左上の「チャット」ボタンの下に移します(左に余白があるときだけ。狭いときは中央のまま)`));
     viewExtras.appendChild(divider());
     viewExtras.appendChild(prefSwitch(MuseHelper.MINIMAP_KEY, 'ミニマップ',
       '会話の右端に、メッセージの位置(自分・相手・ブックマーク)と見えている範囲を示す帯を出します。印を押すとそのメッセージへ、帯を押す・ドラッグするとその位置へ移動します'));
@@ -648,7 +652,7 @@
     countRow.appendChild(texts('保存中のブックマーク', 'メッセージにマウスを乗せ、時刻の横の ☆ を押すと追加できます'));
     countRow.appendChild(el('div', 'muse-helper-bm-num flex items-center self-center ps-2 text-subheadline text-text-primary'));
     card.appendChild(countRow);
-    card.appendChild(divider());
+    card.appendChild(divider('muse-helper-bm-open-divider'));
     card.appendChild(actionRow('muse-helper-bm-open', 'button', '一覧を開く', `設定を閉じて一覧を表示します(${keyText('bookmarks')} でも開けます)`, () => {
       closeSettings();
       setTimeout(() => MuseHelper.bookmarks && MuseHelper.bookmarks.open(), 150);
@@ -986,7 +990,7 @@
         syncAll(syncDrafts);
         try { chrome.storage.local.set({ [MuseHelper.DRAFTS_ENABLED_KEY]: draftsEnabled }); } catch (e) {}
       }));
-    card.appendChild(divider());
+    card.appendChild(divider('muse-helper-drafts-open-divider'));
     card.appendChild(actionRow('muse-helper-drafts-open', 'button', '一覧を開く', `すべての会話の下書きを表示します(${keyText('drafts')} でも開けます)`, () => {
       closeSettings();
       setTimeout(() => MuseHelper.draftList && MuseHelper.draftList.open(), 150);
@@ -1358,7 +1362,17 @@
     t.appendChild(col);
     return t;
   }
-  const divider = () => el('div', 'h-px bg-black/[0.04] dark:bg-white/[0.06] mx-3');
+  const divider = (cls) => el('div', 'h-px bg-black/[0.04] dark:bg-white/[0.06] mx-3' + (cls ? ' ' + cls : ''));
+
+  // 上級者モードでオフにした機能の「一覧を開く」は出さない(押しても開けないため)。
+  // オフにした機能はページを読み込み直すまで動き続けるので、今動いているか(MuseHelper.bookmarks などがあるか)で決める
+  const FEATURE_ROWS = [['muse-helper-bm-open', 'bookmarks'], ['muse-helper-drafts-open', 'draftList']];
+  function syncFeatureRows(pane) {
+    for (const [cls, api] of FEATURE_ROWS) {
+      const show = !!MuseHelper[api];
+      for (const n of pane.querySelectorAll(`.${cls}, .${cls}-divider`)) n.style.display = show ? '' : 'none';
+    }
+  }
 
   // ---------- リンク(GitHub のリポジトリと作者の X) ----------
   const LINKS = [
@@ -1534,6 +1548,7 @@
   }
 
   function syncPane(pane) {
+    syncFeatureRows(pane);
     syncDev(pane);
     syncAdvanced(pane);
     syncUpdate(pane);

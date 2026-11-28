@@ -386,7 +386,7 @@ globalThis.MuseHelper = (() => {
     ['search', '会話内の検索', '検索バー'],
     ['activity', '利用の記録と返信の通知', '送ったメッセージ・届いた返信を数え、返信が書き終わったら通知します'],
     ['guard', '送信前の確認', '残りが少ないときに送信の前に確認します'],
-    ['layout', '表示の調整', '本文の幅・文字の大きさ・折りたたみ・ボタンを隠す・時刻の表記の変換と日本語化'],
+    ['layout', '表示の調整', '本文の幅・文字の大きさ・折りたたみ・ボタンを隠す・アシスタントの位置・時刻の表記の変換と日本語化'],
     ['sidebar-pin', 'サイドバーの固定', '会話の一覧のピンのボタン'],
     ['minimap', 'ミニマップ', '会話の右端の、メッセージの位置を示す帯'],
     ['copy-markdown', 'Markdownとしてコピー', 'メッセージのメニューの項目'],
@@ -462,6 +462,7 @@ globalThis.MuseHelper = (() => {
     FONT_SCALE_KEY: 'museFontScale', // 80 | 90 | 100 | 110 | 125 本文の文字の大きさ(%)
     COLLAPSE_KEY: 'museCollapse', // true なら長いメッセージを折りたたむ(既定はオフ)
     HIDE_INVITE_KEY: 'museHideInvite', // true なら右上の「招待」ボタンを隠す(既定は表示)
+    ASSISTANT_LEFT_KEY: 'museAssistantLeft', // true なら画面上部の中央のアシスタント(アイコンと名前)を左上の「チャット」ボタンの下に出す(既定は中央)
     MINIMAP_KEY: 'museMinimap', // false なら会話の右端にミニマップを出さない(既定は出す)
     HIDE_APP_DOWNLOAD_KEY: 'museHideAppDownload', // true なら左下の「Museアプリをダウンロード」ボタンを隠す(既定は表示)
     BOOKMARK_SORT_KEY: 'museBookmarkSort', // 'chat'(会話ごと)| 'added'(追加した順)

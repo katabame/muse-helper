@@ -47,6 +47,10 @@
   }
 
   // ---------- 一覧の表示 ----------
+  // 機能ごとのオン/オフ(上級者モード)でオフにした機能のショートカットは、キーを奪わず、一覧にも出さない
+  const NEEDS = { search: 'search', snippet: 'snippets', bookmarks: 'bookmarks', drafts: 'draftList' };
+  const available = (id) => !NEEDS[id] || !!M[NEEDS[id]];
+
   let closeHelp = null; // 表示中の一覧を閉じる(閉じる操作の見張りもやめる)
   function help() {
     if (closeHelp) return closeHelp();
@@ -63,7 +67,7 @@
     h.textContent = 'キーボードショートカット';
     h.style.cssText = 'font-weight:600;margin-bottom:8px;';
     box.appendChild(h);
-    for (const s of M.SHORTCUTS) {
+    for (const s of M.SHORTCUTS.filter((x) => available(x.id))) {
       const r = document.createElement('div');
       r.style.cssText = 'display:flex;gap:12px;padding:3px 0;';
       const k = document.createElement('kbd');
@@ -118,7 +122,7 @@
   window.addEventListener('keydown', (e) => {
     if (!enabled || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing || e.keyCode === 229) return;
     const id = Object.keys(codes).find((k) => codes[k] === e.code);
-    const act = id && ACTIONS[id];
+    const act = id && available(id) && ACTIONS[id];
     if (!act) return;
     // Muse のダイアログ(設定画面など)を開いている間は使わない
     if ([...document.querySelectorAll('[role="dialog"]')].some((d) => d.id !== HELP)) return;
