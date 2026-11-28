@@ -272,6 +272,7 @@
     body.appendChild(buildUpdateSection());
     body.appendChild(buildAdvancedSection());
     body.appendChild(buildDevSection());
+    body.appendChild(buildLinksSection());
 
     pane.append(header, body);
     syncPane(pane);
@@ -1358,6 +1359,29 @@
     return t;
   }
   const divider = () => el('div', 'h-px bg-black/[0.04] dark:bg-white/[0.06] mx-3');
+
+  // ---------- リンク(GitHub のリポジトリと作者の X) ----------
+  const LINKS = [
+    [`https://github.com/${MuseHelper.REPO}`, 'GitHub リポジトリ', `${MuseHelper.REPO} — ソースコード・リリース・不具合の報告(Issues)`],
+    ['https://x.com/katabame', '作者の X (Twitter)', '@katabame'],
+  ];
+  function buildLinksSection() {
+    const wrap = el('div', 'space-y-1.5');
+    wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', 'リンク'));
+    const card = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
+    LINKS.forEach(([href, title, sub], i) => {
+      if (i > 0) card.appendChild(divider());
+      const a = el('a', 'box-border flex min-w-0 items-center self-stretch min-h-[44px] rounded-12 px-3 hover:bg-fill-secondary-elevated');
+      a.href = href;
+      a.target = '_blank';
+      a.rel = 'noopener';
+      a.appendChild(texts(title, sub));
+      a.appendChild(el('span', 'ps-2 text-text-secondary', '↗'));
+      card.appendChild(a);
+    });
+    wrap.appendChild(card);
+    return wrap;
+  }
 
   // ---------- アップデート ----------
 
