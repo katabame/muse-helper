@@ -22,7 +22,7 @@
     const list = M.messages();
     if (!list.length) return;
     const sc = scroller(list[0].el);
-    sc.scrollTo({ top: sc.scrollHeight, behavior: 'smooth' });
+    sc.scrollTo({ top: sc.scrollHeight, behavior: 'auto' }); // なめらかにすると途中で止まることがあるので、すぐに移動する
   }
 
   // 前後のメッセージへ。続けて押したとき(スクロールの途中)は、前回の移動先から数える

@@ -2,7 +2,7 @@
 // - 登録・編集は設定画面の「Muse Helper」→「定型文」(settings.js)
 // - Alt+T で入力欄の上に一覧を出し、選ぶとカーソル位置に挿入する
 // - 文中の {日付} {時刻} {曜日} {選択中の文字} {クリップボード} は挿入時に中身に置き換え、{カーソル} の位置にカーソルを置く
-(() => {
+MuseHelper.feature('snippets', () => {
   'use strict';
   const M = MuseHelper;
   const KEY = M.SNIPPETS_KEY;
@@ -191,4 +191,4 @@
       if (area === 'local' && changes[KEY]) { snippets = changes[KEY].newValue || []; render(); }
     });
   } catch (e) {}
-})();
+});

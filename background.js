@@ -155,7 +155,43 @@ async function schedule() {
   recordDevBase();
 }
 
-chrome.runtime.onInstalled.addListener(schedule); // インストール時・拡張機能の更新時
+chrome.runtime.onInstalled.addListener((d) => { // インストール時・拡張機能の更新時
+  schedule();
+  if (d && d.reason === 'update') rememberUpdate(d.previousVersion);
+});
+
+// ---------- 更新後の変更点(whatsnew.js) ----------
+// 新しい版になったら { from: 前の版, to: 今の版 } を残す。まだ見ていない変更点が残っていれば、前の版はそちらを使う
+// (見ないまま2回更新したときに、両方の変更点を出すため)。デベロッパーモードの再読み込み(同じ版)では残さない
+async function rememberUpdate(prev) {
+  const cur = chrome.runtime.getManifest().version;
+  if (!prev || !MuseHelper.isNewer(cur, prev)) return;
+  const key = MuseHelper.WHATS_NEW_KEY;
+  const old = (await chrome.storage.local.get(key))[key];
+  const from = old && old.from && MuseHelper.isNewer(cur, old.from) && MuseHelper.isNewer(prev, old.from) ? old.from : prev;
+  await chrome.storage.local.set({ [key]: { from, to: cur } });
+}
+// GitHub Releases から、from より新しく to 以下の版のリリースノートを新しい順に返す(from が空なら to だけ)。
+// [{ tag, url, body, at }]。読めなければ null
+const notesCache = new Map();
+function releaseNotes(from, to) {
+  const k = `${from || ''}..${to}`;
+  if (!notesCache.has(k)) {
+    const p = (async () => {
+      const r = await fetch(MuseHelper.API_RELEASES, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const list = await r.json();
+      const { isNewer } = MuseHelper;
+      return (Array.isArray(list) ? list : [])
+        .filter((x) => x && !x.draft && !x.prerelease && x.tag_name)
+        .filter((x) => !isNewer(x.tag_name, to) && (from ? isNewer(x.tag_name, from) : !isNewer(to, x.tag_name)))
+        .sort((a, b) => (isNewer(a.tag_name, b.tag_name) ? -1 : 1))
+        .map((x) => ({ tag: x.tag_name, url: x.html_url || '', body: x.body || '', at: Date.parse(x.published_at) || null }));
+    })().catch(() => { notesCache.delete(k); return null; });
+    notesCache.set(k, p);
+  }
+  return notesCache.get(k);
+}
 chrome.runtime.onStartup.addListener(schedule); // Chrome 起動時
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && changes[ADVANCED_KEY]) applyAlarms();
@@ -270,6 +306,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // muse.ai のページを開いたときのフォルダの確認
   if (msg && msg.type === 'museCheckDisk') {
     checkDisk().then(sendResponse);
+    return true;
+  }
+  // 更新後の変更点(whatsnew.js)
+  if (msg && msg.type === 'museReleaseNotes' && msg.to) {
+    releaseNotes(msg.from, msg.to).then(sendResponse);
     return true;
   }
   // 「再読み込みして更新」

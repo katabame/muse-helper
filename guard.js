@@ -1,7 +1,7 @@
 // 残りが少ないときの送信前の確認(isolated world)。
 // 使用率の残りが設定の値(既定 10%)以下のとき、送信(Enter / 送信ボタン)を一度止めて、
 // 入力欄の上に「残り 8% です。送信しますか？」と出す。「送信する」を押すと送信し、その後30分は確認しない。
-(() => {
+MuseHelper.feature('guard', () => {
   'use strict';
   const M = MuseHelper;
   const CHIP = 'muse-helper-guard';
@@ -109,4 +109,4 @@
       if (area === 'local') K.forEach((k) => { if (changes[k]) apply(k, changes[k].newValue); });
     });
   } catch (e) {}
-})();
+});

@@ -5,7 +5,7 @@
 // 「新しいメッセージ」は、このタブで初めて見えたメッセージのうち、送信時刻が直近(5分以内)のもの。
 // 会話を切り替えたときや、過去のメッセージを読み込んだときに出てくる古いメッセージは数えない。
 // 相手の返信は少しずつ書き足されるので、本文が数秒変わらなくなったら書き終わったとみなす。
-(() => {
+MuseHelper.feature('activity', () => {
   'use strict';
   const M = MuseHelper;
   const KEY = M.ACTIVITY_KEY;
@@ -130,4 +130,4 @@
 
   // 調査・テスト用
   M.activity = { scan, tick, pendingCount: () => pending.size };
-})();
+});

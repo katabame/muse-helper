@@ -2,7 +2,7 @@
 // - 開き方: Alt+R(設定で変更可)/ 設定画面の「下書き」→「一覧を開く」
 // - 項目を押すと、その会話を開いて(再読み込みせずに)入力欄に戻す(drafts.js の MuseHelper.drafts.open)
 // - 送信以外で消えた「以前の下書き」は、会話ごとに折りたたんで表示する
-(() => {
+MuseHelper.feature('draftlist', () => {
   'use strict';
   const M = MuseHelper;
   const PANEL = 'muse-helper-draftlist';
@@ -186,4 +186,4 @@
       if (changes[M.DRAFTS_KEY] || changes[M.DRAFT_HISTORY_KEY] || changes[M.THREAD_NAMES_KEY]) setTimeout(render, 0);
     });
   } catch (e) {}
-})();
+});

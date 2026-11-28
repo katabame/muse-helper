@@ -1,6 +1,6 @@
 // チャットの入力欄(textarea)に文字数カウンターを付ける(isolated world)。
 // カウンターは入力欄のカード(Muse 側の要素)の中には入れず、その外側の右上に重ねて表示する。
-(() => {
+MuseHelper.feature('counter', () => {
   'use strict';
   const ID = 'muse-helper-counter';
 
@@ -54,4 +54,4 @@
   }, true);
   MuseHelper.everyTick(update);
   update();
-})();
+});

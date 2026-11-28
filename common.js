@@ -251,9 +251,10 @@ globalThis.MuseHelper = (() => {
     const t = document.title.replace(/\s*[|\-–—]\s*Muse\s*$/i, '').trim();
     return /^muse$/i.test(t) ? '' : t.slice(0, 80);
   }
-  // メッセージまでスクロールして、少しの間枠で示す
-  function scrollToMessage(el, block = 'start') {
-    el.scrollIntoView({ block, behavior: 'smooth' });
+  // メッセージまでスクロールして、少しの間枠で示す。
+  // なめらかなスクロールは、Muse の会話の列(下から積む)では途中で止まったりずれたりするので、既定ではすぐに移動する
+  function scrollToMessage(el, block = 'start', behavior = 'auto') {
+    el.scrollIntoView({ block, behavior });
     el.classList.add('muse-helper-flash');
     clearTimeout(el.__museFlash);
     el.__museFlash = setTimeout(() => el.classList.remove('muse-helper-flash'), 1600);
@@ -374,14 +375,49 @@ globalThis.MuseHelper = (() => {
       sub: 'ファイルの書き換えを検出して自動で再読み込みするまでの間隔です(muse.ai のタブを表示している間)',
       choices: [[0.5, '0.5秒ごと'], [1, '1秒ごと'], [1.5, '1.5秒ごと'], [3, '3秒ごと'], [5, '5秒ごと']] },
   ];
-  // 保存された設定 { on, usageMin, ... } から、実際に使う値 { usageMin, ... } を返す
+  // 機能ごとのオン/オフ(上級者モード)。[id, 名前, 説明]。id は各スクリプトが MuseHelper.feature(id, ...) で使う。
+  // 保存は museAdvanced.features = { [id]: false }(オフにしたものだけ)。上級者モードがオフのときはすべてオン。
+  // 使用率・時刻・設定画面など、ほかの機能の土台になっているものは含めない
+  const FEATURES = [
+    ['counter', '文字数カウンター', '入力欄の右上の文字数'],
+    ['draftlist', '下書きの一覧', 'すべての会話の下書きの一覧(下書きの自動保存は「下書き」でオン/オフできます)'],
+    ['bookmarks', 'メッセージのブックマーク', '☆ボタン・一覧・サイドバーの件数'],
+    ['snippets', '定型文の挿入', '定型文の一覧(登録した定型文は残ります)'],
+    ['search', '会話内の検索', '検索バー'],
+    ['activity', '利用の記録と返信の通知', '送ったメッセージ・届いた返信を数え、返信が書き終わったら通知します'],
+    ['guard', '送信前の確認', '残りが少ないときに送信の前に確認します'],
+    ['layout', '表示の調整', '本文の幅・文字の大きさ・折りたたみ・ボタンを隠す・時刻の表記の変換と日本語化'],
+    ['sidebar-pin', 'サイドバーの固定', '会話の一覧のピンのボタン'],
+    ['minimap', 'ミニマップ', '会話の右端の、メッセージの位置を示す帯'],
+    ['copy-markdown', 'Markdownとしてコピー', 'メッセージのメニューの項目'],
+    ['reactions', 'リアクションの説明', 'リアクションの絵文字の日本語の名前'],
+    ['whatsnew', '更新後の変更点の表示', '新しい版にしたあと、最初に開いたときに変更点を表示します'],
+  ];
+  // 保存された設定 { on, usageMin, ..., features } から、実際に使う値 { usageMin, ..., features } を返す
   function advanced(v) {
     const r = {};
     for (const o of ADVANCED_OPTIONS) {
       const x = v && (v.on || o.dev) ? v[o.key] : undefined;
       r[o.key] = o.choices.some(([c]) => c === x) ? x : o.def;
     }
+    r.features = {};
+    const f = v && v.on && v.features && typeof v.features === 'object' ? v.features : {};
+    for (const [id] of FEATURES) if (f[id] === false) r.features[id] = false;
     return r;
+  }
+  // 機能 id がオンなら fn を動かす(設定を読んでから。オフの機能は、ページを読み込み直すまで動かない)
+  function feature(id, fn) {
+    let ran = false;
+    const run = () => { if (!ran) { ran = true; fn(); } };
+    try {
+      chrome.storage.local.get('museAdvanced', (v) => {
+        if (chrome.runtime.lastError) return run();
+        if (advanced(v && v.museAdvanced).features[id] === false) return;
+        run();
+      });
+    } catch (e) {
+      run();
+    }
   }
   // 値の表示(「5分ごと」など)
   const advancedLabel = (key, v) => {
@@ -407,9 +443,10 @@ globalThis.MuseHelper = (() => {
     NOTIFIED_KEY: 'museNotified', // 通知済みの ID(同じ週に同じ通知を繰り返さない)
     NOTIFY_LOW: 20, // 残りがこの % 以下になったら通知
     DEV_MODE_KEY: 'museDevMode', // true なら設定画面に開発者向けツールを出し、Console に museHelper を公開
-    ADVANCED_KEY: 'museAdvanced', // { on, usageMin, releaseMin, diskSec, devSec } 上級者モード(on のときだけ間隔の変更が効く。devSec は常に)
+    ADVANCED_KEY: 'museAdvanced', // { on, usageMin, releaseMin, diskSec, devSec, features } 上級者モード(on のときだけ間隔の変更と機能のオフが効く。devSec は常に)
     DEV_RELOAD_KEY: 'museDevReload', // { at, by: 'auto' | 'manual' } 最後に拡張機能を再読み込みした時刻(設定画面の「開発者向け」に出す)
-    ADVANCED_OPTIONS, advanced, advancedLabel,
+    ADVANCED_OPTIONS, advanced, advancedLabel, FEATURES, feature,
+    WHATS_NEW_KEY: 'museWhatsNew', // { from, to } 新しい版にしたあと、まだ見ていない変更点(background.js が更新時に設定し、whatsnew.js が閉じたら消す)
     USAGE_INTERVAL_ATTR: 'data-muse-helper-usage-interval', // 使用率の自動取得の間隔(ミリ秒)を usage-main.js(MAIN world)へ伝える属性
     HISTORY_KEY: 'museUsageHistory', // [{ used, at }, ...] 使用率の記録(直近ペースの計算用)
     BOOKMARKS_KEY: 'museBookmarks', // { [メッセージID]: { path, title, text, at, user, savedAt } }
@@ -425,6 +462,7 @@ globalThis.MuseHelper = (() => {
     FONT_SCALE_KEY: 'museFontScale', // 80 | 90 | 100 | 110 | 125 本文の文字の大きさ(%)
     COLLAPSE_KEY: 'museCollapse', // true なら長いメッセージを折りたたむ(既定はオフ)
     HIDE_INVITE_KEY: 'museHideInvite', // true なら右上の「招待」ボタンを隠す(既定は表示)
+    MINIMAP_KEY: 'museMinimap', // false なら会話の右端にミニマップを出さない(既定は出す)
     HIDE_APP_DOWNLOAD_KEY: 'museHideAppDownload', // true なら左下の「Museアプリをダウンロード」ボタンを隠す(既定は表示)
     BOOKMARK_SORT_KEY: 'museBookmarkSort', // 'chat'(会話ごと)| 'added'(追加した順)
     SIDEBAR_PIN_KEY: 'museSidebarPin', // true ならチャットのサイドバー(会話の一覧)を開いたままにする(sidebar-pin.js)
@@ -433,6 +471,7 @@ globalThis.MuseHelper = (() => {
     THREAD_NAMES_KEY: 'museThreadNames', // { [会話のパス]: サイドバーでの名前 } 開いたときに覚える(★の表示用)
     ACTIVITY_KEY: 'museActivity', // { days: { 'YYYY-MM-DD': { sent, recv, sentChars, recvChars } }, ids: [...] } 利用の記録
     API_LATEST: `https://api.github.com/repos/${REPO}/releases/latest`,
+    API_RELEASES: `https://api.github.com/repos/${REPO}/releases?per_page=30`,
     RELEASES_URL: `https://github.com/${REPO}/releases/latest`,
 
     version: () => VERSION,

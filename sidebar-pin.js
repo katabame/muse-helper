@@ -6,7 +6,7 @@
 // - 会話を選ぶと Muse が一覧を閉じるので、固定中は開き直す(開き直したときに検索欄へ移るフォーカスは元に戻す)
 // - 「チャット」ボタンで閉じたときは固定をやめる
 // - 一覧は幅 768px 以上(md)のときだけ表示されるので、それより狭いときは何もしない
-(() => {
+MuseHelper.feature('sidebar-pin', () => {
   'use strict';
   const M = MuseHelper;
   const KEY = M.SIDEBAR_PIN_KEY;
@@ -180,4 +180,4 @@
       }
     });
   } catch (e) {}
-})();
+});

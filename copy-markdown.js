@@ -2,7 +2,7 @@
 // - Muse の「コピー」は書式を外した文字をコピーするので、こちらは元の文章(**太字** や - 箇条書き などの Markdown)をコピーする
 // - 元の文章は React の内部データにあり、isolated world からは読めないので、markdown-main.js(MAIN world)に頼む
 // - どのメッセージのメニューかは、メニューを開く直前に押したボタン(または右クリックした場所)から決める
-(() => {
+MuseHelper.feature('copy-markdown', () => {
   'use strict';
   const M = MuseHelper;
   const ITEM = 'muse-copy-md';
@@ -145,4 +145,4 @@
       }
     }
   }).observe(document.body, { childList: true, subtree: true });
-})();
+});

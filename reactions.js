@@ -2,7 +2,7 @@
 // Muse のリアクション(role="img" aria-label="アシスタントのリアクション: 👍")にマウスを乗せると、
 // 絵文字を大きく表示し、日本語の名前(「サムズアップ」)を添えたツールチップを出す(tooltip.js の仕組みを使う)。
 // 名前は Unicode CLDR の日本語の読み上げ名(emoji-ja.json。cldr-json の annotations/ja から作成、Unicode License v3)。
-(() => {
+MuseHelper.feature('reactions', () => {
   'use strict';
   const M = MuseHelper;
   // 相手のリアクション: <span role="img" aria-label="アシスタントのリアクション: 👍">
@@ -96,4 +96,4 @@
   }, { delay: 150 });
 
   load();
-})();
+});

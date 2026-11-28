@@ -25,7 +25,8 @@
   let confirmClearUntil = 0; // 「すべて削除」の確認待ちの期限
   let devMode = false; // デベロッパーモード
   let devReload = null; // 最後に拡張機能を再読み込みした時刻 { at, by }
-  let adv = {}; // 上級者モード { on, usageMin, releaseMin, diskSec, devSec }(保存された値のまま)
+  let adv = {}; // 上級者モード { on, usageMin, releaseMin, diskSec, devSec, features }(保存された値のまま)
+  let bootFeatures = null; // ページを開いたときに効いていた機能のオン/オフ(JSON。変えたら再読み込みを促す)
   let sendKey = 'enter'; // 'enter' | 'mod-enter'
   // オン/オフだけの設定(既定値)。スイッチは data-pref で対応付ける
   const prefs = {
@@ -39,6 +40,7 @@
     [MuseHelper.COLLAPSE_KEY]: false,
     [MuseHelper.HIDE_INVITE_KEY]: false,
     [MuseHelper.HIDE_APP_DOWNLOAD_KEY]: false,
+    [MuseHelper.MINIMAP_KEY]: true,
     [MuseHelper.SIDEBAR_BADGE_KEY]: true,
     [MuseHelper.BOOKMARK_AUTOLOAD_KEY]: true,
   };
@@ -236,6 +238,9 @@
     const viewExtras = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
     viewExtras.appendChild(prefSwitch(MuseHelper.COLLAPSE_KEY, '長いメッセージを折りたたむ',
       'とても長いメッセージを途中まで表示し、時刻の横の「全文を表示」で開きます。表示が崩れる場合はオフにしてください'));
+    viewExtras.appendChild(divider());
+    viewExtras.appendChild(prefSwitch(MuseHelper.MINIMAP_KEY, 'ミニマップ',
+      '会話の右端に、メッセージの位置(自分・相手・ブックマーク)と見えている範囲を示す帯を出します。印を押すとそのメッセージへ、帯を押す・ドラッグするとその位置へ移動します'));
     viewExtras.appendChild(divider());
     viewExtras.appendChild(prefSwitch(MuseHelper.HIDE_INVITE_KEY, '「招待」ボタンを隠す', '画面右上の「招待」ボタンを表示しません'));
     viewExtras.appendChild(divider());
@@ -819,7 +824,7 @@
 
   // ---------- バックアップ ----------
   // muse で始まるキーをまとめて JSON に。アップデート確認の結果と通知済みの記録は含めない
-  const BACKUP_SKIP = [MuseHelper.UPDATE_KEY, MuseHelper.NOTIFIED_KEY, MuseHelper.DEV_RELOAD_KEY];
+  const BACKUP_SKIP = [MuseHelper.UPDATE_KEY, MuseHelper.NOTIFIED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.WHATS_NEW_KEY];
   const backupKey = (k) => /^muse/.test(k) && !BACKUP_SKIP.includes(k);
 
   function buildBackupSection() {
@@ -1256,8 +1261,17 @@
     wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '上級者向け'));
     const card = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
     card.appendChild(switchRow('muse-helper-adv-toggle', '上級者モード',
-      '使用率の自動取得や更新の確認の間隔を変更できるようにします。オフにすると、選んだ値は残したまま既定の間隔に戻ります',
+      '使用率の自動取得や更新の確認の間隔の変更と、機能ごとのオン/オフができるようにします。オフにすると、選んだ値は残したまま既定(間隔は既定値・機能はすべてオン)に戻ります',
       () => saveAdvanced({ ...adv, on: !adv.on })));
+    // 機能のオン/オフを変えたら、ページの再読み込みで反映する(上級者モードのオン/オフで変わったときも)
+    const reloadRow = actionRow('muse-helper-feat-reload', 'button', 'ページを再読み込みして反映', '機能のオン/オフは、muse.ai のページを読み込み直すと反映されます(入力中の文章は残ります)', () => {
+      MuseHelper.stashComposer();
+      location.reload();
+    });
+    reloadRow.querySelector('.text-subheadline').style.color = '#2a78d6';
+    const reloadDivider = divider();
+    reloadDivider.classList.add('muse-helper-feat-reload-divider');
+    card.append(reloadDivider, reloadRow);
     wrap.appendChild(card);
 
     const opts = el('div', 'muse-helper-adv-opts bg-fill-secondary-elevated rounded-16 p-1.5 mt-3');
@@ -1266,6 +1280,21 @@
       if (i > 0) opts.appendChild(divider());
       opts.appendChild(intervalRow(o));
     });
+    // 機能ごとのオン/オフ
+    const feats = el('div', 'muse-helper-adv-features');
+    feats.appendChild(divider());
+    feats.appendChild(el('div', 'px-3 pt-3 pb-1 text-caption-1 text-text-secondary',
+      '機能ごとのオン/オフ(使わない機能や、不具合の切り分けに。オフにした機能は動かなくなりますが、保存したデータは残ります)'));
+    for (const [id, title, sub] of MuseHelper.FEATURES) {
+      const r = switchRow('muse-helper-feature', title, sub, () => {
+        const f = { ...(adv.features || {}) };
+        if (f[id] === false) delete f[id]; else f[id] = false;
+        saveAdvanced({ ...adv, features: f });
+      });
+      r.dataset.feature = id;
+      feats.appendChild(r);
+    }
+    opts.appendChild(feats);
     opts.appendChild(divider());
     // 「開発者向け」の間隔はそのまま残す
     const keepDev = () => Object.fromEntries(MuseHelper.ADVANCED_OPTIONS.filter((o) => o.dev && adv[o.key] !== undefined).map((o) => [o.key, adv[o.key]]));
@@ -1287,7 +1316,17 @@
     const def = MuseHelper.advanced(null);
     const sub = pane.querySelector('.muse-helper-adv-reset .text-caption-1');
     const changed = MuseHelper.ADVANCED_OPTIONS.filter((o) => !o.dev && cur[o.key] !== def[o.key]).length;
-    if (sub) sub.textContent = changed ? `${changed} 項目を既定から変更しています` : 'すべて既定の間隔です';
+    const off = Object.keys(cur.features).length;
+    if (sub) sub.textContent = [changed ? `${changed} 項目の間隔を既定から変更` : '', off ? `${off} 個の機能をオフ` : ''].filter(Boolean).join('・') ||
+      'すべて既定です(既定の間隔・すべての機能がオン)';
+    pane.querySelectorAll('.muse-helper-feature').forEach((r) => {
+      r.setAttribute('aria-checked', String(cur.features[r.dataset.feature] !== false));
+    });
+    const dirty = bootFeatures != null && JSON.stringify(cur.features) !== bootFeatures;
+    for (const c of ['.muse-helper-feat-reload', '.muse-helper-feat-reload-divider']) {
+      const n = pane.querySelector(c);
+      if (n) n.style.display = dirty ? '' : 'none';
+    }
   }
 
   function applyDevAttr() {
@@ -1380,7 +1419,12 @@
     const reloadDivider = divider();
     reloadDivider.classList.add('muse-helper-upd-reload-divider');
 
-    card.append(status, reloadDivider, reload, linkDivider, link, divider(), btn);
+    // この版の変更点(whatsnew.js)
+    const notes = actionRow('muse-helper-upd-notes', 'button', 'この版の変更点', 'GitHub のリリースノートを表示します', () => {
+      if (MuseHelper.whatsNew) MuseHelper.whatsNew.show();
+    });
+
+    card.append(status, reloadDivider, reload, linkDivider, link, divider(), btn, divider(), notes);
     wrap.appendChild(card);
     return wrap;
   }
@@ -1556,6 +1600,7 @@
       devMode = !!(v && v[MuseHelper.DEV_MODE_KEY]);
       applyDevAttr();
       adv = (v && v[MuseHelper.ADVANCED_KEY]) || {};
+      if (bootFeatures == null) bootFeatures = JSON.stringify(MuseHelper.advanced(adv).features);
       devReload = (v && v[MuseHelper.DEV_RELOAD_KEY]) || null;
       drafts = (v && v[MuseHelper.DRAFTS_KEY]) || {};
       tsFormat = v && v[TS_FMT_KEY] === '12' ? '12' : '24';

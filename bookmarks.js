@@ -4,7 +4,7 @@
 //   別の会話のメッセージなら、その会話を開いてから移動する(sessionStorage で移動先を引き継ぐ)
 // - 本文は書式ごと保存し(許可したタグだけの木構造)、読み込まれていないメッセージでもパネルで全文を読める
 // - 読み込まれていないメッセージへ移動するときは、見つかるまで会話を上へ読み込む(設定でオフにできる)
-(() => {
+MuseHelper.feature('bookmarks', () => {
   'use strict';
   const M = MuseHelper;
   const KEY = M.BOOKMARKS_KEY;
@@ -920,4 +920,4 @@
       render();
     });
   } catch (e) {}
-})();
+});

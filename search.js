@@ -1,7 +1,7 @@
 // 会話内の検索(isolated world)。Alt+S で画面上部に検索バーを出す。
 // 読み込まれているメッセージの本文から探し、CSS Custom Highlight API で色を付ける
 // (Muse(React)が管理する DOM には要素を足さない)。自分/相手のメッセージだけに絞り込める。
-(() => {
+MuseHelper.feature('search', () => {
   'use strict';
   const M = MuseHelper;
   const BAR = 'muse-helper-search';
@@ -162,7 +162,7 @@
     if (!h) return;
     if (M.collapse) M.collapse.expand(h.el); // 折りたたまれたメッセージなら開く
     const host = h.range.startContainer.parentElement;
-    if (host) host.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (host) host.scrollIntoView({ block: 'center' }); // なめらかにすると途中で止まることがあるので、すぐに移動する
     if (!canHighlight) M.scrollToMessage(h.el, 'center');
   }
 
@@ -175,4 +175,4 @@
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 
   M.search = { open, close, toggle };
-})();
+});
