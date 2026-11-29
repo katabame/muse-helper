@@ -7,6 +7,8 @@
 //   - .git があるフォルダ(git で管理している)には書き込まない(git pull と混ざるため)
 //   - zip は全部展開して、Muse Helper の目的の版であることを確かめてから書き始める。manifest.json は最後に書く
 //   - 書き込みの間は、デベロッパーモードの自動の再読み込みを止める(途中の状態で再読み込みしないように)
+//   - ダウンロードと書き込みの一時的な失敗は、少し待って自動でやり直す(書き込みは失敗したファイルから)。
+//     書き込みの途中でウィンドウを閉じようとしたら確かめる
 //   - 新しい版にないファイルは消さない(利用者が置いたファイルを消さないように。古いファイルが残っても動きには影響しない)
 // - ?tag=v0.9.1 で開くと、その版に更新する(書き込みの許可が残っていれば、すぐに始める)。tag がなければフォルダの設定だけ
 (() => {
@@ -176,11 +178,32 @@
     try { chrome.runtime.sendMessage(msg, (r) => { void chrome.runtime.lastError; resolve(r); }); } catch (e) { resolve(null); }
   });
 
+  // ---------- やり直し ----------
+  // 一時的な失敗(通信の切断・同期フォルダの一時的なロックなど)は、少し待ってやり直す。
+  // やり直しても同じ結果になる失敗(許可がない・空き容量がない・見つからない)は、すぐにあきらめる
+  const TRIES = 3; // 1回目 + やり直し2回
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  class Permanent extends Error {}
+  const permanent = (e) => e instanceof Permanent || ['NotAllowedError', 'SecurityError', 'QuotaExceededError', 'NotFoundError', 'TypeMismatchError'].includes(e && e.name);
+  async function retry(what, fn) {
+    for (let i = 1; ; i++) {
+      try { return await fn(); } catch (e) {
+        if (i >= TRIES || permanent(e)) throw e;
+        status(`${what}に失敗したので、やり直しています…(${i}回目。${(e && e.message) || e})`);
+        await sleep(1500 * i);
+      }
+    }
+  }
+
+  // 書き込みの途中でウィンドウを閉じようとしたら確かめる(閉じると新旧のファイルが混ざったままになる)
+  let writing = false;
+  addEventListener('beforeunload', (e) => { if (writing) { e.preventDefault(); e.returnValue = ''; } });
+
   async function run(ask) {
     if (busy || !handle || !tag) return;
     busy = true;
     render();
-    let writing = false;
+    writing = false;
     try {
       if (!(await permitted(handle, ask))) {
         status('フォルダへの書き込みが許可されませんでした。「更新する」を押して許可してください。', 'bad');
@@ -191,9 +214,15 @@
 
       status(`${tag} をダウンロードしています…`);
       progress(0);
-      const r = await fetch(M.codeloadUrl(tag), { cache: 'no-store' });
-      if (!r.ok) throw new Error(`ダウンロードできませんでした(HTTP ${r.status})`);
-      const buf = await r.arrayBuffer();
+      // 通信の失敗と、サーバー側の一時的な失敗(5xx・429)はやり直す。見つからない(404 など)はやり直さない
+      const buf = await retry('ダウンロード', async () => {
+        const r = await fetch(M.codeloadUrl(tag), { cache: 'no-store' });
+        if (!r.ok) {
+          const E = r.status >= 500 || r.status === 429 ? Error : Permanent;
+          throw new E(`ダウンロードできませんでした(HTTP ${r.status})`);
+        }
+        return r.arrayBuffer();
+      });
 
       status('展開しています…');
       const files = strip(await unzip(buf));
@@ -206,11 +235,20 @@
       // 書き込み(manifest.json は最後)
       writing = true;
       await send({ type: 'museUpdating', on: true });
+      let marked = Date.now();
       const order = files.filter((f) => f !== mf).concat(mf);
       for (let i = 0; i < order.length; i++) {
         status(`書き込んでいます… ${i + 1} / ${order.length}`);
         progress((i + 1) / order.length);
-        await writeFile(handle, order[i].parts, order[i].data);
+        // 失敗したファイルは、そのファイルから書き直す(書き終えたファイルはそのまま)
+        await retry(`「${order[i].path}」の書き込み`, async () => {
+          if ((await handle.queryPermission({ mode: 'readwrite' })) !== 'granted') {
+            throw new Permanent('フォルダへの書き込みの許可がなくなりました');
+          }
+          await writeFile(handle, order[i].parts, order[i].data);
+        });
+        // やり直しで長くかかっても、自動の再読み込みを止めたままにする(museUpdating は2分で切れる)
+        if (Date.now() - marked > 30000) { marked = Date.now(); await send({ type: 'museUpdating', on: true }); }
       }
       status(`${tag} に更新しました。再読み込みしています…`, 'good');
       // 再読み込みすると、このページは閉じ、muse.ai のタブは読み込み直されて変更点が表示される
@@ -219,9 +257,10 @@
       setTimeout(() => send({ type: 'museReloadSelf', by: 'update' }), 400);
     } catch (e) {
       status(`更新できませんでした: ${(e && e.message) || e}` +
-        (writing ? '(一部のファイルだけ新しくなっている可能性があります。もう一度「更新する」を押してください)' : ''), 'bad');
+        (writing ? '(一部のファイルだけ新しくなっている可能性があります。原因を取り除いてから、もう一度「更新する」を押してください)' : ''), 'bad');
       progress(null);
       if (writing) send({ type: 'museUpdating', on: false });
+      writing = false;
     } finally {
       busy = false;
       render();
