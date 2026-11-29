@@ -52,7 +52,7 @@ MuseHelper.feature('draftlist', () => {
 
   function chatName(path) {
     if (path === location.pathname) return 'この会話';
-    if (names[path]) return names[path];
+    if (names[path]) return M.threadDisplayName(names[path]);
     if (titles[path]) return titles[path];
     if (path === '/' || path === '') return 'チャット(トップ)';
     return `会話 ${path.split('/').pop().slice(0, 8)}…`;

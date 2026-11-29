@@ -1372,6 +1372,13 @@
       const show = !!MuseHelper[api];
       for (const n of pane.querySelectorAll(`.${cls}, .${cls}-divider`)) n.style.display = show ? '' : 'none';
     }
+    // オフにした機能のショートカットの行(とその上の区切り線)も隠す
+    for (const r of pane.querySelectorAll('[data-shortcut]')) {
+      const api = MuseHelper.SHORTCUT_NEEDS[r.dataset.shortcut];
+      const show = !api || !!MuseHelper[api];
+      r.style.display = show ? '' : 'none';
+      if (r.previousElementSibling) r.previousElementSibling.style.display = show ? '' : 'none';
+    }
   }
 
   // ---------- リンク(GitHub のリポジトリと作者の X) ----------
@@ -1627,6 +1634,28 @@
       }, true);
     }
   }
+
+  // Muse の設定画面を開いて「Muse Helper」のページを出す(コマンドパレットの「Muse Helper の設定を開く」)。
+  // Muse の設定画面のショートカット(Ctrl+, / ⌘,)を送って開き、独自の項目が足されるのを待って押す
+  MuseHelper.openSettings = () => new Promise((resolve) => {
+    const show = () => {
+      const s = findSettings();
+      const nav = s && s.navList.querySelector(':scope > .' + NAV);
+      if (!nav) return false;
+      nav.click();
+      return true;
+    };
+    if (show()) return resolve(true);
+    const mac = MuseHelper.ALT === '⌥';
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: ',', code: 'Comma', ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true }));
+    const until = Date.now() + 4000;
+    (function wait() {
+      inject();
+      if (show()) return resolve(true);
+      if (Date.now() > until) return resolve(false);
+      setTimeout(wait, 100);
+    })();
+  });
 
   // 自動更新の状態(usage-main.js から window.postMessage で届く)
   window.addEventListener('message', (e) => {

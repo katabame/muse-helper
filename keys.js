@@ -48,8 +48,8 @@
 
   // ---------- 一覧の表示 ----------
   // 機能ごとのオン/オフ(上級者モード)でオフにした機能のショートカットは、キーを奪わず、一覧にも出さない
-  const NEEDS = { search: 'search', snippet: 'snippets', bookmarks: 'bookmarks', drafts: 'draftList' };
-  const available = (id) => !NEEDS[id] || !!M[NEEDS[id]];
+  const available = (id) => !M.SHORTCUT_NEEDS[id] || !!M[M.SHORTCUT_NEEDS[id]];
+  const PALETTE = 'muse-helper-palette';
 
   let closeHelp = null; // 表示中の一覧を閉じる(閉じる操作の見張りもやめる)
   function help() {
@@ -117,19 +117,25 @@
     bookmarks: () => M.bookmarks && M.bookmarks.toggle(),
     drafts: () => M.draftList && M.draftList.toggle(),
     help,
+    palette: () => M.palette && M.palette.toggle(),
   };
+
+  // コマンドパレット(palette.js)から使う
+  M.keys = { help, latest, focus: focusComposer, codes: () => codes, enabled: () => enabled };
 
   window.addEventListener('keydown', (e) => {
     if (!enabled || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || e.isComposing || e.keyCode === 229) return;
     const id = Object.keys(codes).find((k) => codes[k] === e.code);
     const act = id && available(id) && ACTIONS[id];
     if (!act) return;
-    // Muse のダイアログ(設定画面など)を開いている間は使わない
-    if ([...document.querySelectorAll('[role="dialog"]')].some((d) => d.id !== HELP)) return;
+    // Muse のダイアログ(設定画面など)を開いている間は使わない。
+    // コマンドパレットを開いている間は、パレットを閉じるショートカットだけ使う(ほかのパネルと重ならないように)
     const t = e.target;
+    const inPalette = !!(t && t.closest && t.closest(`#${PALETTE}`));
+    if ([...document.querySelectorAll('[role="dialog"]')].some((d) => d.id !== HELP && !(d.id === PALETTE && id === 'palette'))) return;
     const composer = M.composerInput();
     const editable = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-    if (editable && t !== composer) return;
+    if (editable && t !== composer && !inPalette) return;
     // 入力欄に文章があるときの Alt+↑↓ は、入力欄の中の移動(Mac の段落移動など)を優先する
     if (t === composer && t.value && /^Arrow/.test(e.code)) return;
     e.preventDefault();

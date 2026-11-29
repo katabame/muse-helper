@@ -519,7 +519,7 @@ MuseHelper.feature('bookmarks', () => {
   // そこで、開いている会話の行(aria-current="page")の名前を、今のパスと組にして覚えておき(museThreadNames)、
   // 名前で行を見分けて「★2」を出す。文字は CSS で出す(行の textContent は変えない)
   const ROW = '[data-testid="hatch-thread-row"]';
-  const rowName = (r) => r.textContent.replace(/\s+/g, ' ').trim();
+  const rowName = M.threadRowName; // 行の名前(時刻の部分は除く)
 
   // 画面の切り替えの途中は、パスと「開いている行」が一瞬食い違うことがあるので、
   // 表示中の会話(data-hatch-route-key="thread:<ID>")がパスと一致し、同じ組を1秒以上続けて見たときだけ覚える
@@ -530,7 +530,8 @@ MuseHelper.feature('bookmarks', () => {
     const path = location.pathname;
     const id = path.split('/').pop();
     const pane = document.querySelector('[data-hatch-route-key^="thread:"]');
-    if (!name || !id || (pane && pane.getAttribute('data-hatch-route-key') !== `thread:${id}`)) { seenPair = null; return; }
+    // 会話のページ(/thread/<ID>)のときだけ。フィードなどのページでも、サイドバーでは直前の会話の行が選ばれたままになっている
+    if (!name || !id || !M.isThreadPath(path) || (pane && pane.getAttribute('data-hatch-route-key') !== `thread:${id}`)) { seenPair = null; return; }
     if (names[path] === name) return;
     if (!seenPair || seenPair.path !== path || seenPair.name !== name) { seenPair = { path, name, at: Date.now() }; return; }
     if (Date.now() - seenPair.at < 1000) return;
@@ -559,7 +560,10 @@ MuseHelper.feature('bookmarks', () => {
     if (sidebarBadge) for (const b of Object.values(marks)) counts[b.path] = (counts[b.path] || 0) + 1;
     // 名前 → パス(覚えた名前と、ブックマークを保存したときのタブのタイトル)
     const byName = {};
-    const add = (name, path) => { if (name) (byName[name] = byName[name] || new Set()).add(path); };
+    // 以前に時刻ごと覚えた名前(「お部屋づくりWed」)も、時刻を外して行の名前と突き合わせる
+    const add = (name, path) => {
+      for (const n of new Set([name, M.threadDisplayName(name)])) if (n) (byName[n] = byName[n] || new Set()).add(path);
+    };
     for (const [path, name] of Object.entries(names)) add(name, path);
     for (const b of Object.values(marks)) if (!names[b.path]) add(b.title, b.path);
     for (const r of document.querySelectorAll(ROW)) {
@@ -581,7 +585,7 @@ MuseHelper.feature('bookmarks', () => {
   }
 
   // 会話の名前: 今の会話なら「この会話」、ほかはサイドバーで覚えた名前、なければ保存したときのタブの名前
-  const chatName = (b) => (b.path === location.pathname ? 'この会話' : names[b.path] || b.title || '別の会話');
+  const chatName = (b) => (b.path === location.pathname ? 'この会話' : (names[b.path] && M.threadDisplayName(names[b.path])) || b.title || '別の会話');
 
   // ---------- 一覧のパネル ----------
   const panel = () => document.getElementById(PANEL);
@@ -1005,7 +1009,14 @@ MuseHelper.feature('bookmarks', () => {
   }, true);
 
   // ほかのスクリプト(keys.js・settings.js)から使う
-  M.bookmarks = { open, hide, toggle: toggleOpen, count: () => Object.keys(marks).length };
+  M.bookmarks = {
+    open, hide, toggle: toggleOpen, count: () => Object.keys(marks).length,
+    // コマンドパレット(palette.js)から: 一覧(保存した新しい順)と、そのメッセージへの移動
+    list: () => Object.entries(marks)
+      .map(([id, b]) => ({ id, path: b.path, chat: chatName(b), text: b.text || '', memo: b.memo || '', user: !!b.user, savedAt: b.savedAt || 0 }))
+      .sort((a, b) => b.savedAt - a.savedAt),
+    jump,
+  };
 
   // ---------- 起動 ----------
   let timer;
@@ -1019,6 +1030,12 @@ MuseHelper.feature('bookmarks', () => {
     chrome.storage.local.get([KEY, M.BOOKMARK_SORT_KEY, M.SIDEBAR_BADGE_KEY, M.THREAD_NAMES_KEY, M.BOOKMARK_AUTOLOAD_KEY], (v) => {
       autoLoad = !(v && v[M.BOOKMARK_AUTOLOAD_KEY] === false);
       names = (v && v[M.THREAD_NAMES_KEY]) || {};
+      // v0.9.5 までに、会話ではないページ(/feed など)の組を覚えてしまっていたものは消す
+      const bad = Object.keys(names).filter((p) => !M.isThreadPath(p));
+      if (bad.length) {
+        names = Object.fromEntries(Object.entries(names).filter(([p]) => M.isThreadPath(p)));
+        try { chrome.storage.local.set({ [M.THREAD_NAMES_KEY]: names }); } catch (e) {}
+      }
       marks = (v && v[KEY] && typeof v[KEY] === 'object' && v[KEY]) || {};
       sort = v && v[M.BOOKMARK_SORT_KEY] === 'added' ? 'added' : 'chat';
       sidebarBadge = !(v && v[M.SIDEBAR_BADGE_KEY] === false);

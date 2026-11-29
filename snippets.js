@@ -183,7 +183,16 @@ MuseHelper.feature('snippets', () => {
     setTimeout(() => n.remove(), 4000);
   }
 
-  M.snippets = { open, close };
+  // コマンドパレット(palette.js)から: 今の入力欄のカーソル位置(選んでいる文字があればそこ)に挿入する
+  function insertHere(s) {
+    const t = M.composerInput();
+    if (!t) return false;
+    target = { t, start: t.selectionStart, end: t.selectionEnd };
+    insert(s);
+    return true;
+  }
+
+  M.snippets = { open, close, list: () => snippets, insert: insertHere };
 
   try {
     chrome.storage.local.get(KEY, (v) => { snippets = (v && Array.isArray(v[KEY]) && v[KEY]) || []; });

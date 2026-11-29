@@ -248,6 +248,16 @@ globalThis.MuseHelper = (() => {
     }
     return null;
   }
+  // サイドバーの会話の行([data-testid="hatch-thread-row"])の名前。行には名前のほかに時刻(「13分」「水曜日」)も入っているので、名前の部分だけ
+  function threadRowName(r) {
+    const n = r && r.querySelector('p span.truncate');
+    return ((n || r) ? (n || r).textContent : '').replace(/\s+/g, ' ').trim();
+  }
+  // 会話のページのパスか(/thread/<ID>)。トップ(/)はメインの会話で、フィード(/feed)などは会話ではない
+  const isThreadPath = (p) => /^\/thread\/[^/]+$/.test(String(p || ''));
+  // v0.9.5 までは時刻ごと覚えていた(「お部屋づくりWed」「メインチャット34分」)ので、表示するときは後ろの時刻を外す
+  const THREAD_TIME = /\s*(\d+\s*(秒|分|時間|日|週間?|か月|ヶ月|年)|[月火水木金土日]曜日|\d{1,2}月\d{1,2}日|(Mon|Tue|Wed|Thu|Fri|Sat|Sun)|(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}|\d+\s*[smhdwy]|now|たった今|昨日)$/;
+  const threadDisplayName = (name) => String(name || '').replace(THREAD_TIME, '').trim() || String(name || '');
   // 会話の名前(タブのタイトル。サービス名だけなら空)
   function chatTitle() {
     const t = document.title.replace(/\s*[|\-–—]\s*Muse\s*$/i, '').trim();
@@ -314,6 +324,7 @@ globalThis.MuseHelper = (() => {
   const ALT = IS_MAC ? '⌥' : 'Alt+';
   // id: 設定に保存するときの名前、code: 既定のキー(KeyboardEvent.code)。キーは設定画面で変えられる(museShortcutKeys)
   const SHORTCUTS = [
+    { id: 'palette', code: 'KeyK', title: 'コマンドパレットを開く/閉じる', sub: '会話・ブックマーク・定型文・下書きをまとめて探します' },
     { id: 'focus', code: 'KeyI', title: '入力欄にフォーカス' },
     { id: 'latest', code: 'KeyJ', title: '最新のメッセージへ' },
     { id: 'prev', code: 'ArrowUp', title: '前のメッセージへ', sub: '入力欄に文章があるときは、入力欄の中の移動になります' },
@@ -324,6 +335,9 @@ globalThis.MuseHelper = (() => {
     { id: 'drafts', code: 'KeyR', title: '下書きの一覧を開く/閉じる' },
     { id: 'help', code: 'Slash', title: 'ショートカットの一覧を表示' },
   ];
+  // ショートカットのうち、機能ごとのオン/オフ(上級者モード)の対象の機能を使うもの: { ショートカットの id: MuseHelper の入口の名前 }。
+  // その機能をオフにしているとき(入口がないとき)は、キーを奪わず、一覧や設定画面にも出さない
+  const SHORTCUT_NEEDS = { palette: 'palette', search: 'search', snippet: 'snippets', bookmarks: 'bookmarks', drafts: 'draftList' };
   // KeyboardEvent.code を表示用の文字に(KeyS → S、Digit1 → 1、ArrowUp → ↑)
   function keyLabel(code) {
     const named = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Slash: '/', Period: '.', Comma: ',',
@@ -423,6 +437,7 @@ globalThis.MuseHelper = (() => {
     ['copy-markdown', 'Markdownとしてコピー', 'メッセージのメニューの項目'],
     ['reactions', 'リアクションの説明', 'リアクションの絵文字の日本語の名前'],
     ['whatsnew', '更新後の変更点の表示', '新しい版にしたあと、最初に開いたときに変更点を表示します'],
+    ['palette', 'コマンドパレット', '会話・ブックマーク・定型文・下書きをまとめて探す入力欄(Alt+K)'],
   ];
   // 保存された設定 { on, usageMin, ..., features } から、実際に使う値 { usageMin, ..., features } を返す
   function advanced(v) {
@@ -500,6 +515,7 @@ globalThis.MuseHelper = (() => {
     SIDEBAR_PIN_KEY: 'museSidebarPin', // true ならチャットのサイドバー(会話の一覧)を開いたままにする(sidebar-pin.js)
     SIDEBAR_BADGE_KEY: 'museSidebarBadge', // false ならサイドバーの会話にブックマーク数を出さない(既定は出す)
     BOOKMARK_AUTOLOAD_KEY: 'museBookmarkAutoLoad', // false なら読み込まれていないブックマークへ移動するとき過去のメッセージを自動で読み込まない(既定は読み込む)
+    PALETTE_RECENT_KEY: 'musePaletteRecent', // { [候補の種類:ID]: 選んだ時刻 } コマンドパレットで最近選んだもの(新しい30件)
     THREAD_NAMES_KEY: 'museThreadNames', // { [会話のパス]: サイドバーでの名前 } 開いたときに覚える(★の表示用)
     ACTIVITY_KEY: 'museActivity', // { days: { 'YYYY-MM-DD': { sent, recv, sentChars, recvChars } }, ids: [...] } 利用の記録
     API_LATEST: `https://api.github.com/repos/${REPO}/releases/latest`,
@@ -573,8 +589,8 @@ globalThis.MuseHelper = (() => {
     HOUR, DAY, WEEK,
     resetDate, forecast, severity, when, projText,
     composerInput, composerLayout, charCount,
-    PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, requestMarkdown, duration, ALT, SHORTCUTS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
-    FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, everyTick,
+    PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, requestMarkdown, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
+    FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, threadRowName, threadDisplayName, isThreadPath, everyTick,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)
     fmt12: () => document.documentElement.getAttribute('data-muse-ts-format') === '12',
     signed(n, digits = 0) {
