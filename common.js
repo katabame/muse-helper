@@ -217,9 +217,10 @@ globalThis.MuseHelper = (() => {
       return { el, id: el.getAttribute('data-message-id'), user: isUserMessage(el), at: Number.isFinite(t) ? t : null };
     });
   }
-  // メッセージの本文(Muse のボタンの文字や Muse Helper の表示は除く。段落の間は空白1つ)
+  // メッセージの本文(Muse のボタンの文字や Muse Helper の表示は除く。段落の間は空白1つ)。
+  // lines: true なら、段落の間と本文の中の改行を改行のまま返す(空白の連続だけまとめる)
   const BLOCK = 'p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, td, th, div';
-  function messageText(el) {
+  function messageText(el, lines = false) {
     const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
       acceptNode: (n) => (n.parentElement && n.parentElement.closest(`${OWN_IN_MESSAGE}, button, [aria-hidden="true"]`)
         ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
@@ -227,10 +228,11 @@ globalThis.MuseHelper = (() => {
     let out = '', block = null;
     for (let n = w.nextNode(); n; n = w.nextNode()) {
       const b = n.parentElement.closest(BLOCK);
-      if (block && b !== block) out += ' ';
+      if (block && b !== block) out += lines ? '\n' : ' ';
       block = b;
       out += n.textContent;
     }
+    if (lines) return out.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ').replace(/ *\n */g, '\n').trim();
     return out.replace(/\s+/g, ' ').trim();
   }
   // ID からメッセージの要素を探す
