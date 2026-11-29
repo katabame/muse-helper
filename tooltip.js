@@ -93,8 +93,28 @@
     tip.style.left = `${left}px`;
   }
 
+  // iframe(スペースの表示など)の title は外す。マウスが iframe の中にある間はページにマウスの動きが届かず、
+  // ツールチップ(Chrome 標準のものも、こちらのものも)が出たまま消えないため。
+  // 読み上げ用の名前としては残るよう、aria-label がなければそちらへ移す
+  // (React は前と同じ title なら DOM を触らない。変わって付け直されたら、また外す)
+  function quietFrames() {
+    for (const f of document.querySelectorAll('iframe[title]')) {
+      const v = f.getAttribute('title');
+      // 自分で付けた aria-label(data-muse-aria)は、Muse が title を変えたら(iframe を使い回したとき)書き換える
+      if (v && (!f.hasAttribute('aria-label') || f.dataset.museAria)) {
+        f.setAttribute('aria-label', v);
+        f.dataset.museAria = '1';
+      }
+      f.removeAttribute('title');
+    }
+  }
+  quietFrames();
+  M.everyTick(quietFrames);
+
   document.addEventListener('mouseover', (ev) => {
     if (!M.alive()) return;
+    // 定期の処理を待たずに、乗せた iframe の title を外す(下で Muse の title として扱わないように)
+    if (ev.target instanceof HTMLIFrameElement && ev.target.hasAttribute('title')) quietFrames();
     // ドラッグ中(バッジを動かしている間など)は、要素がマウスについて動くので mouseover が起き続ける。出さない
     if (pressed || ev.buttons) { hide(); release(); return; }
     const start = ev.target && ev.target.closest ? ev.target : null;
