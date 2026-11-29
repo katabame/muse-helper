@@ -684,6 +684,12 @@
       '今週の使用率と利用の記録を1枚の画像にします。保存したり、コピーして X などに貼ったりできます',
       () => { if (MuseHelper.summary) MuseHelper.summary.open(); }));
     wrap.appendChild(sum);
+    // 会話の書き出し(export.js)。設定画面の裏で開いている会話が対象
+    const ex = el('div', 'muse-helper-export-open bg-fill-secondary-elevated rounded-16 p-1.5 mt-2');
+    ex.appendChild(actionRow('muse-helper-export-row', 'button', '開いている会話を Markdown で書き出す',
+      'メッセージを Muse の元の文章(Markdown)のまま1つのファイルにします。保存したりコピーしたりできます',
+      () => { if (MuseHelper.exporter) MuseHelper.exporter.open(); }));
+    wrap.appendChild(ex);
     return wrap;
   }
 
@@ -1372,7 +1378,7 @@
 
   // 上級者モードでオフにした機能の「一覧を開く」は出さない(押しても開けないため)。
   // オフにした機能はページを読み込み直すまで動き続けるので、今動いているか(MuseHelper.bookmarks などがあるか)で決める
-  const FEATURE_ROWS = [['muse-helper-bm-open', 'bookmarks'], ['muse-helper-drafts-open', 'draftList'], ['muse-helper-summary-open', 'summary']];
+  const FEATURE_ROWS = [['muse-helper-bm-open', 'bookmarks'], ['muse-helper-drafts-open', 'draftList'], ['muse-helper-summary-open', 'summary'], ['muse-helper-export-open', 'exporter']];
   function syncFeatureRows(pane) {
     for (const [cls, api] of FEATURE_ROWS) {
       const show = !!MuseHelper[api];
