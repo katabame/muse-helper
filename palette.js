@@ -140,6 +140,9 @@ MuseHelper.feature('palette', () => {
     const list = [
       { id: 'settings', title: 'Muse Helper の設定を開く', kw: 'せってい みゅーずへるぱー settings 設定画面', ok: () => !!M.openSettings, run: () => M.openSettings() },
       { id: 'whatsnew', title: 'この版の変更点を見る', kw: 'へんこうてん りりーすのーと あっぷでーと whatsnew release', ok: () => !!M.whatsNew, run: () => M.whatsNew.show() },
+      { id: 'backChat', sc: 'backChat', title: '直前の会話に戻る', kw: 'ちょくぜん もどる まえ かいわ', ok: () => !!M.chatNav && M.chatNav.canBack(), run: () => M.chatNav.back() },
+      { id: 'prevChat', sc: 'prevChat', title: 'サイドバーの1つ上の会話へ', kw: 'うえ まえ かいわ きりかえ', ok: () => !!M.chatNav, run: () => M.chatNav.prev() },
+      { id: 'nextChat', sc: 'nextChat', title: 'サイドバーの1つ下の会話へ', kw: 'した つぎ かいわ きりかえ', ok: () => !!M.chatNav, run: () => M.chatNav.next() },
       { id: 'export', title: 'この会話を Markdown で書き出す', kw: 'かきだし えくすぽーと ほぞん まーくだうん export markdown', ok: () => !!M.exporter && M.exporter.available(), run: () => M.exporter.open() },
       { id: 'summary', title: '週次サマリーを画像で作る', kw: 'しゅうじ さまりー がぞう まとめ いっしゅうかん summary', ok: () => !!M.summary, run: () => M.summary.open() },
       { id: 'badge', title: '使用率バッジの縮小表示を切り替える', kw: 'しようりつ ばっじ しゅくしょう ちいさく usage badge', ok: () => true, run: toggleBadge },

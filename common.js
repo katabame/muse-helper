@@ -325,6 +325,9 @@ globalThis.MuseHelper = (() => {
   // id: 設定に保存するときの名前、code: 既定のキー(KeyboardEvent.code)。キーは設定画面で変えられる(museShortcutKeys)
   const SHORTCUTS = [
     { id: 'palette', code: 'KeyK', title: 'コマンドパレットを開く/閉じる', sub: '会話・ブックマーク・定型文・下書きをまとめて探します' },
+    { id: 'backChat', code: 'Comma', title: '直前の会話に戻る', sub: 'もう一度押すと元の会話に戻ります' },
+    { id: 'prevChat', code: 'KeyP', title: 'サイドバーの1つ上の会話へ' },
+    { id: 'nextChat', code: 'KeyN', title: 'サイドバーの1つ下の会話へ' },
     { id: 'focus', code: 'KeyI', title: '入力欄にフォーカス' },
     { id: 'latest', code: 'KeyJ', title: '最新のメッセージへ' },
     { id: 'prev', code: 'ArrowUp', title: '前のメッセージへ', sub: '入力欄に文章があるときは、入力欄の中の移動になります' },
@@ -337,7 +340,7 @@ globalThis.MuseHelper = (() => {
   ];
   // ショートカットのうち、機能ごとのオン/オフ(上級者モード)の対象の機能を使うもの: { ショートカットの id: MuseHelper の入口の名前 }。
   // その機能をオフにしているとき(入口がないとき)は、キーを奪わず、一覧や設定画面にも出さない
-  const SHORTCUT_NEEDS = { palette: 'palette', search: 'search', snippet: 'snippets', bookmarks: 'bookmarks', drafts: 'draftList' };
+  const SHORTCUT_NEEDS = { backChat: 'chatNav', prevChat: 'chatNav', nextChat: 'chatNav', palette: 'palette', search: 'search', snippet: 'snippets', bookmarks: 'bookmarks', drafts: 'draftList' };
   // KeyboardEvent.code を表示用の文字に(KeyS → S、Digit1 → 1、ArrowUp → ↑)
   function keyLabel(code) {
     const named = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Slash: '/', Period: '.', Comma: ',',
@@ -437,6 +440,7 @@ globalThis.MuseHelper = (() => {
     ['copy-markdown', 'Markdownとしてコピー', 'メッセージのメニューの項目'],
     ['reactions', 'リアクションの説明', 'リアクションの絵文字の日本語の名前'],
     ['whatsnew', '更新後の変更点の表示', '新しい版にしたあと、最初に開いたときに変更点を表示します'],
+    ['chatnav', '会話の切り替え', '直前の会話に戻る(Alt+,)・サイドバーの上 / 下の会話へ(Alt+P / Alt+N)'],
     ['export', '会話の書き出し', '開いている会話を Markdown のファイルにします'],
     ['summary', '週次サマリー', '1週間の使用率と利用の記録を画像にします'],
     ['palette', 'コマンドパレット', '会話・ブックマーク・定型文・下書きをまとめて探す入力欄(Alt+K)'],

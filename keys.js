@@ -118,6 +118,9 @@
     drafts: () => M.draftList && M.draftList.toggle(),
     help,
     palette: () => M.palette && M.palette.toggle(),
+    backChat: () => M.chatNav && M.chatNav.back(),
+    prevChat: () => M.chatNav && M.chatNav.prev(),
+    nextChat: () => M.chatNav && M.chatNav.next(),
   };
 
   // コマンドパレット(palette.js)から使う
