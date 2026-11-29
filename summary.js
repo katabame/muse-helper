@@ -25,6 +25,8 @@ MuseHelper.feature('summary', () => {
       font: 13px/1.5 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1); border-radius: 14px;
       box-shadow: 0 12px 40px rgba(0,0,0,.25); pointer-events: auto; }
     html.dark #${ID} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
+    #${ID}-scrim { position: fixed; inset: 0; z-index: 2147483000; background: rgba(0,0,0,.35); pointer-events: auto; }
+    html[data-muse-summary] #muse-usage-badge { z-index: 2147482999 !important; }
     #${ID} button { all: unset; box-sizing: border-box; cursor: pointer; }
     #${ID} button:focus-visible { outline: 2px solid #2a78d6; outline-offset: 2px; }
     #${ID} .sm-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 15px; font-weight: 600; }
@@ -121,6 +123,30 @@ MuseHelper.feature('summary', () => {
     ctx.fillText(s, x, y);
     return ctx.measureText(s).width;
   }
+  // Muse Helper のアイコン(icons/icon.svg と同じ形)を描く。画像を読み込むと canvas が汚れてコピーできなくなることがあるので、形を直接描く
+  function logo(ctx, x, y, size) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(size / 128, size / 128);
+    roundRect(ctx, 0, 0, 128, 128, 28);
+    ctx.fillStyle = '#1d1d21';
+    ctx.fill();
+    const g = ctx.createLinearGradient(0, 0, 128, 128);
+    g.addColorStop(0, '#1f5fe0');
+    g.addColorStop(1, '#2f97ff');
+    ctx.strokeStyle = g;
+    ctx.lineWidth = 12.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke(new Path2D('M16 50 L31 28 L25 90 L55 32 L50 90 L79 44 L77 78'));
+    ctx.fillStyle = '#1d1d21';
+    ctx.beginPath(); ctx.arc(100, 100, 19, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#5eead4';
+    ctx.beginPath(); ctx.arc(100, 100, 14.5, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#1d1d21';
+    ctx.fill(new Path2D('M100 90 Q101.4 98.6 110 100 Q101.4 101.4 100 110 Q98.6 101.4 90 100 Q98.6 98.6 100 90 Z'));
+    ctx.restore();
+  }
   function card(ctx, c, x, y, w, h) {
     roundRect(ctx, x, y, w, h, 18);
     ctx.fillStyle = c.card;
@@ -146,11 +172,13 @@ MuseHelper.feature('summary', () => {
     ctx.fillStyle = c.bg;
     ctx.fillRect(0, 0, W, H);
 
-    // 見出し
+    // 見出し(何の画像かが分かるように、アイコンと「Muse の利用状況」を上に添える)
+    logo(ctx, 48, 20, 24);
+    text(ctx, 'Muse 利用状況レポート(週間)', 82, 38, 15, c.sub, { weight: 600 });
     const name = M.otherName();
-    text(ctx, name && name !== '相手' ? `${name}との1週間` : 'Muse での1週間', 48, 76, 34, c.ink, { weight: 700 });
+    text(ctx, name && name !== '相手' ? `${name}との1週間` : 'Muse での1週間', 48, 86, 34, c.ink, { weight: 700 });
     const last = Math.min(s.now, s.end - 1);
-    text(ctx, `${fmtDate(s.start)} 〜 ${fmtDate(last)}${s.byReset ? '' : '(直近7日)'}`, W - 48, 76, 20, c.sub, { align: 'right' });
+    text(ctx, `${fmtDate(s.start)} 〜 ${fmtDate(last)}${s.byReset ? '' : '(直近7日)'}`, W - 48, 86, 20, c.sub, { align: 'right' });
 
     // 使用率(左上)
     const ux = 48, uy = 108, uw = 520, uh = 262;
@@ -276,8 +304,9 @@ MuseHelper.feature('summary', () => {
     for (const h of [0, 6, 12, 18]) text(ctx, `${h}時`, ax + hs2 * h + hs2 / 2, ay + ah + 22, 12, c.muted, { align: 'center' });
     text(ctx, '自分が送ったメッセージ', ax, ay + ah + 40, 12, c.muted);
 
-    // 隅に名前
-    text(ctx, 'Muse Helper', W - 48, H - 18, 13, c.muted, { align: 'right' });
+    // 下に、作った拡張機能の名前と入手先
+    text(ctx, 'Muse Helper(muse.ai の非公式の拡張機能)で作成', 48, H - 18, 13, c.muted);
+    text(ctx, 'github.com/katabame/muse-helper', W - 48, H - 18, 14, c.sub, { align: 'right', weight: 600 });
     return cv;
   }
 
@@ -285,18 +314,45 @@ MuseHelper.feature('summary', () => {
   const panel = () => document.getElementById(ID);
   let blob = null, url = '';
 
+  const scrim = () => document.getElementById(`${ID}-scrim`);
+  const DRAG = ['dragenter', 'dragover', 'dragleave', 'drop'];
+
   function close() {
     const p = panel();
     if (p) p.remove();
+    const sc = scrim();
+    if (sc) sc.remove();
+    delete document.documentElement.dataset.museSummary;
     document.removeEventListener('pointerdown', outside, true);
     document.removeEventListener('keydown', onKey, true);
+    for (const t of DRAG) window.removeEventListener(t, noDrop, true);
     if (url) URL.revokeObjectURL(url);
     url = '';
     blob = null;
   }
   function outside(e) { if (panel() && !panel().contains(e.target)) close(); }
   function onKey(e) {
-    if (e.key === 'Escape' && panel()) { e.preventDefault(); e.stopPropagation(); close(); }
+    const p = panel();
+    if (!p) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
+    // フォーカスをパネルの中だけで回す(裏の Muse の画面に移らないように)
+    if (e.key === 'Tab') {
+      const f = [...p.querySelectorAll('button')];
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement);
+      e.preventDefault();
+      e.stopPropagation();
+      f[(i < 0 ? 0 : i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+    }
+  }
+  // パネルを開いている間は、画像などを画面に落としても Muse に渡さない(入力欄への添付を防ぐ)。
+  // 画像をデスクトップなどページの外へドラッグして保存するのはそのまま使える
+  function noDrop(e) {
+    if (!panel()) return;
+    e.stopImmediatePropagation();
+    if (e.type === 'dragleave') return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
   }
 
   async function open() {
@@ -329,7 +385,14 @@ MuseHelper.feature('summary', () => {
     p.append(head, img, bar, note);
     // 設定画面(Radix のダイアログ)の上で開いても、押したときに設定画面が閉じないように
     p.addEventListener('pointerdown', (e) => e.stopPropagation());
-    document.body.appendChild(p);
+    p.setAttribute('aria-modal', 'true');
+    // 裏の Muse の画面を覆って、開いている間は操作できないようにする(押すと閉じる)
+    const sc = M.el('div');
+    sc.id = `${ID}-scrim`;
+    sc.addEventListener('pointerdown', (e) => e.stopPropagation()); // 設定画面の上で開いたとき、設定画面まで閉じないように
+    document.body.append(sc, p);
+    document.documentElement.dataset.museSummary = '';
+    for (const t of DRAG) window.addEventListener(t, noDrop, true);
     setTimeout(() => {
       document.addEventListener('pointerdown', outside, true);
       document.addEventListener('keydown', onKey, true);
