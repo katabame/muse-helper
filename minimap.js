@@ -27,7 +27,7 @@ MuseHelper.feature('minimap', () => {
     #${BAR} .mm-mark { position: absolute; left: 2px; right: 2px; min-height: 2px; border-radius: 1px; background: rgba(128,128,128,.55); }
     /* 自分のメッセージは、Muse の自分の吹き出しと同じ色(テーマに合わせて変わる --chat-user-bubble。なければ紫) */
     #${BAR} .mm-mark.mm-user { background: var(--chat-user-bubble, rgba(124,108,230,.85)); }
-    #${BAR} .mm-mark.mm-bm { left: 0; right: 0; background: #f5a524; }
+    #${BAR} .mm-mark.mm-bm { background: #f5a524; }
     #${BAR} .mm-mark:hover { left: -2px; right: -2px; }
     #${BAR} .mm-view { position: absolute; left: -2px; right: -2px; min-height: 6px; box-sizing: border-box; border-radius: 3px;
       border: 1px solid rgba(128,128,128,.6); background: rgba(128,128,128,.14); pointer-events: none; }
