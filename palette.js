@@ -140,6 +140,7 @@ MuseHelper.feature('palette', () => {
     const list = [
       { id: 'settings', title: 'Muse Helper の設定を開く', kw: 'せってい みゅーずへるぱー settings 設定画面', ok: () => !!M.openSettings, run: () => M.openSettings() },
       { id: 'whatsnew', title: 'この版の変更点を見る', kw: 'へんこうてん りりーすのーと あっぷでーと whatsnew release', ok: () => !!M.whatsNew, run: () => M.whatsNew.show() },
+      { id: 'guide', title: '使い方ガイドを見る', kw: 'つかいかた がいど へるぷ せつめい guide help tutorial', ok: () => !!M.guide, run: () => M.guide.open() },
       { id: 'backChat', sc: 'backChat', title: '直前の会話に戻る', kw: 'ちょくぜん もどる まえ かいわ', ok: () => !!M.chatNav && M.chatNav.canBack(), run: () => M.chatNav.back() },
       { id: 'prevChat', sc: 'prevChat', title: 'サイドバーの1つ上の会話へ', kw: 'うえ まえ かいわ きりかえ', ok: () => !!M.chatNav, run: () => M.chatNav.prev() },
       { id: 'nextChat', sc: 'nextChat', title: 'サイドバーの1つ下の会話へ', kw: 'した つぎ かいわ きりかえ', ok: () => !!M.chatNav, run: () => M.chatNav.next() },
@@ -190,6 +191,14 @@ MuseHelper.feature('palette', () => {
     return 0;
   }
   const recentAt = (it) => recent[it.key] || 0;
+  // 同じ度合いのときの並び: 最近選んだもの → タイトルの前のほうで一致したもの → タイトルが短いもの
+  // (長い本文の途中にたまたま含まれるものより、名前に含まれるもののほうが探しているものであることが多い)
+  function tie(a, b, q) {
+    const pa = a.it._n.t.indexOf(q), pb = b.it._n.t.indexOf(q);
+    return recentAt(b.it) - recentAt(a.it) ||
+      (pa < 0 ? 1e9 : pa) - (pb < 0 ? 1e9 : pb) ||
+      a.it._n.t.length - b.it._n.t.length;
+  }
 
   // 表示する内容: [{ section?: 見出し } | { item } | { more: 文字 }]
   function build(q) {
@@ -218,11 +227,11 @@ MuseHelper.feature('palette', () => {
     const hits = [], rest = [];
     for (const g of groups) {
       const m = g.map((it, i) => ({ it, s: score(it, q), i })).filter((x) => x.s > 0)
-        .sort((a, b) => b.s - a.s || recentAt(b.it) - recentAt(a.it) || a.i - b.i);
+        .sort((a, b) => b.s - a.s || tie(a, b, q) || a.i - b.i);
       hits.push(...m.slice(0, PER_KIND));
       if (m.length > PER_KIND) rest.push(`${KINDS[g[0].kind].section} ${m.length - PER_KIND}件`);
     }
-    hits.sort((a, b) => b.s - a.s || recentAt(b.it) - recentAt(a.it) || KINDS[a.it.kind].order - KINDS[b.it.kind].order || a.i - b.i);
+    hits.sort((a, b) => b.s - a.s || tie(a, b, q) || KINDS[a.it.kind].order - KINDS[b.it.kind].order || a.i - b.i);
     hits.forEach((x) => rows.push({ item: x.it }));
     if (rest.length) rows.push({ more: `ほかに ${rest.join('・')}(もう少し入力して絞り込めます)` });
     return rows;

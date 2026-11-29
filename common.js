@@ -440,6 +440,7 @@ globalThis.MuseHelper = (() => {
     ['copy-markdown', 'Markdownとしてコピー', 'メッセージのメニューの項目'],
     ['reactions', 'リアクションの説明', 'リアクションの絵文字の日本語の名前'],
     ['whatsnew', '更新後の変更点の表示', '新しい版にしたあと、最初に開いたときに変更点を表示します'],
+    ['guide', '使い方ガイド', '初めて使うときに、画面の部品を指しながら主な機能を紹介します'],
     ['chatnav', '会話の切り替え', '直前の会話に戻る(Alt+,)・サイドバーの上 / 下の会話へ(Alt+P / Alt+N)'],
     ['export', '会話の書き出し', '開いている会話を Markdown のファイルにします'],
     ['summary', '週次サマリー', '1週間の使用率と利用の記録を画像にします'],
@@ -521,6 +522,7 @@ globalThis.MuseHelper = (() => {
     SIDEBAR_PIN_KEY: 'museSidebarPin', // true ならチャットのサイドバー(会話の一覧)を開いたままにする(sidebar-pin.js)
     SIDEBAR_BADGE_KEY: 'museSidebarBadge', // false ならサイドバーの会話にブックマーク数を出さない(既定は出す)
     BOOKMARK_AUTOLOAD_KEY: 'museBookmarkAutoLoad', // false なら読み込まれていないブックマークへ移動するとき過去のメッセージを自動で読み込まない(既定は読み込む)
+    GUIDE_SEEN_KEY: 'museGuideSeen', // { at, version } 使い方ガイドを見終わった(スキップした)
     PALETTE_RECENT_KEY: 'musePaletteRecent', // { [候補の種類:ID]: 選んだ時刻 } コマンドパレットで最近選んだもの(新しい30件)
     THREAD_NAMES_KEY: 'museThreadNames', // { [会話のパス]: サイドバーでの名前 } 開いたときに覚える(★の表示用)
     ACTIVITY_KEY: 'museActivity', // { days: { 'YYYY-MM-DD': { sent, recv, sentChars, recvChars } }, ids: [...] } 利用の記録

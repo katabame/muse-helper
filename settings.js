@@ -1378,7 +1378,7 @@
 
   // 上級者モードでオフにした機能の「一覧を開く」は出さない(押しても開けないため)。
   // オフにした機能はページを読み込み直すまで動き続けるので、今動いているか(MuseHelper.bookmarks などがあるか)で決める
-  const FEATURE_ROWS = [['muse-helper-bm-open', 'bookmarks'], ['muse-helper-drafts-open', 'draftList'], ['muse-helper-summary-open', 'summary'], ['muse-helper-export-open', 'exporter']];
+  const FEATURE_ROWS = [['muse-helper-bm-open', 'bookmarks'], ['muse-helper-drafts-open', 'draftList'], ['muse-helper-summary-open', 'summary'], ['muse-helper-export-open', 'exporter'], ['muse-helper-guide-open', 'guide']];
   function syncFeatureRows(pane) {
     for (const [cls, api] of FEATURE_ROWS) {
       const show = !!MuseHelper[api];
@@ -1412,6 +1412,12 @@
       a.appendChild(el('span', 'ps-2 text-text-secondary', '↗'));
       card.appendChild(a);
     });
+    // 使い方ガイド(guide.js)。設定画面の裏の部品を指すので、設定画面を閉じてから開く
+    card.appendChild(divider('muse-helper-guide-open-divider'));
+    card.appendChild(actionRow('muse-helper-guide-open', 'button', '使い方ガイドを見る', '画面の部品を指しながら、主な機能を紹介します', () => {
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+      setTimeout(() => { if (MuseHelper.guide) MuseHelper.guide.open(); }, 300);
+    }));
     wrap.appendChild(card);
     return wrap;
   }
