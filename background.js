@@ -142,8 +142,16 @@ async function updating() {
   try { return ((await chrome.storage.session.get(UPDATING_KEY))[UPDATING_KEY] || 0) > Date.now(); } catch (e) { return false; }
 }
 // 拡張機能を再読み込みする(開いている muse.ai のタブは、content.js が古いスクリプトになったことに気づいて読み込み直す)
-async function reloadSelf(by) {
+async function reloadSelf(by, sender) {
   await recordReload(by === 'update' ? 'update' : 'manual');
+  // 自動更新のあと: 再読み込みすると自動更新のウィンドウは中のページだけが消えて(about:blank)残るので、先に閉じる。
+  // 閉じるのは、updater.html から頼まれ、そのページがこちらで開いたポップアップ(タブ1つ)にあるときだけ
+  if (by === 'update' && sender && sender.tab && (sender.url || '').startsWith(chrome.runtime.getURL('updater.html'))) {
+    try {
+      const w = await chrome.windows.get(sender.tab.windowId, { populate: true });
+      if (w.type === 'popup' && w.tabs && w.tabs.length === 1) await chrome.windows.remove(w.id);
+    } catch (e) {}
+  }
   chrome.runtime.reload();
 }
 // 再読み込みした時刻を残す(設定画面の「開発者向け」に「最後の再読み込み」として出す)
@@ -342,7 +350,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   // 「再読み込みして更新」(by: 'update' は自動更新の書き込みのあと)
   if (msg && msg.type === 'museReloadSelf') {
-    reloadSelf(msg.by);
+    reloadSelf(msg.by, sender);
     return;
   }
   // 自動更新のウィンドウを開く(tag があればその版に更新、なければフォルダの設定だけ)
