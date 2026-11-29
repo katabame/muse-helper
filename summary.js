@@ -380,7 +380,9 @@ MuseHelper.feature('summary', () => {
     copy.type = 'button';
     const status = M.el('div', 'sm-status', '作っています…');
     status.setAttribute('role', 'status');
-    bar.append(copy, save, status);
+    const post = M.el('button', 'sm-btn', 'X にポスト');
+    post.type = 'button';
+    bar.append(copy, post, save, status);
     const note = M.el('div', 'sm-note', 'メッセージの本文や会話の名前は入りません。数は、muse.ai を開いている間に Muse Helper が数えたものです。');
     p.append(head, img, bar, note);
     // 設定画面(Radix のダイアログ)の上で開いても、押したときに設定画面が閉じないように
@@ -419,13 +421,25 @@ MuseHelper.feature('summary', () => {
       a.remove();
       status.textContent = `${file} を保存しました`;
     });
+    const copyImage = () => navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]).then(() => true, () => false);
     copy.addEventListener('click', async () => {
-      try {
-        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
-        status.textContent = 'コピーしました。X の投稿欄などに貼り付けられます';
-      } catch (e) {
-        status.textContent = 'コピーできませんでした。「画像を保存」を使ってください';
-      }
+      status.textContent = await copyImage()
+        ? 'コピーしました。X の投稿欄などに貼り付けられます'
+        : 'コピーできませんでした。「画像を保存」を使ってください';
+    });
+    // X の投稿画面を文章を入れた状態で開く。X の投稿画面の URL では画像を渡せないので、
+    // 先に画像をコピーしておき、投稿欄に貼り付けてもらう
+    post.addEventListener('click', async () => {
+      const copied = await copyImage();
+      const parts = [];
+      if (s.used != null) parts.push(`使用率 ${Math.round(s.used)}%`);
+      parts.push(`送ったメッセージ ${num(s.sent)}件`);
+      const msg = `今週の Muse の利用状況(${parts.join('・')})\n\nMuse Helper で作成\nhttps://github.com/katabame/muse-helper`;
+      window.open(`https://x.com/intent/post?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+      const paste = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘V' : 'Ctrl+V';
+      status.textContent = copied
+        ? `画像をコピーしました。開いた X の投稿欄に貼り付けてください(${paste})`
+        : 'X を開きました。画像はコピーできなかったので、「画像を保存」から添付してください';
     });
     copy.focus({ preventScroll: true });
   }
