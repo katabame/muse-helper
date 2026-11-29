@@ -338,27 +338,39 @@ MuseHelper.feature('bookmarks', () => {
   // 書式つきで保存した本文(木構造)を Markdown の文章にする(「Markdownとしてコピー」で、画面にないメッセージのとき)
   const BLOCK = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'pre', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'hr']);
   const kids = (n) => (n && Array.isArray(n.c) ? n.c : []);
-  function plainOf(ns) { // コードブロックの中身(改行を保つ)
-    return ns.map((n) => (typeof n === 'string' ? n : n && n.t === 'br' ? '\n' : n ? plainOf(kids(n)) : '')).join('');
+  // 入れ子の深さの上限(表示の build と同じ)。読み込んだバックアップなどの極端に深いデータで止まらないように
+  const MD_DEPTH = 60;
+  function plainOf(ns, d = 0) { // コードブロックの中身(改行を保つ)
+    if (d > MD_DEPTH) return '';
+    return ns.map((n) => (typeof n === 'string' ? n : n && n.t === 'br' ? '\n' : n ? plainOf(kids(n), d + 1) : '')).join('');
   }
-  function mdInline(ns) {
+  // インラインのコード: 中のバッククォートより長い囲みにし、端がバッククォートなら空白をはさむ
+  function mdCode(t) {
+    const run = Math.max(0, ...(t.match(/`+/g) || []).map((x) => x.length));
+    const fence = '`'.repeat(run + 1);
+    const pad = /^`|`$/.test(t) ? ' ' : '';
+    return fence + pad + t + pad + fence;
+  }
+  function mdInline(ns, d = 0) {
+    if (d > MD_DEPTH) return '';
     return ns.map((n) => {
       if (typeof n === 'string') return n;
       if (!n || typeof n !== 'object') return '';
-      const c = mdInline(kids(n));
+      const c = mdInline(kids(n), d + 1);
       const wrap = (m) => (c.trim() ? c.replace(/^(\s*)([\s\S]*?)(\s*)$/, `$1${m}$2${m}$3`) : c);
       switch (n.t) {
         case 'strong': case 'b': return wrap('**');
         case 'em': case 'i': return wrap('*');
         case 'del': case 's': return wrap('~~');
-        case 'code': return '`' + plainOf(kids(n)) + '`';
+        case 'code': return mdCode(plainOf(kids(n)));
         case 'a': return n.h ? `[${c}](${n.h})` : c;
         case 'br': return '\n';
         default: return c;
       }
     }).join('');
   }
-  function mdBlocks(ns, depth = 0) {
+  // sep: ブロックの区切り(リストの項目の中では空行にしない)
+  function mdBlocks(ns, depth = 0, sep = '\n\n') {
     const out = [];
     let run = [];
     const flush = () => {
@@ -373,7 +385,7 @@ MuseHelper.feature('bookmarks', () => {
       if (t.trim()) out.push(t);
     }
     flush();
-    return out.join('\n\n');
+    return out.join(sep);
   }
   function mdBlock(n, depth) {
     const h = /^h([1-6])$/.exec(n.t);
@@ -385,9 +397,10 @@ MuseHelper.feature('bookmarks', () => {
       let k = 1;
       return kids(n).filter((li) => li && li.t === 'li').map((li) => {
         const mark = n.t === 'ol' ? `${k++}. ` : '- ';
-        // 項目の中の段落や入れ子のリストは、空行を詰めて字下げする
-        const inner = mdBlocks(kids(li), depth).replace(/\n{2,}/g, '\n');
-        return mark + inner.split('\n').join('\n' + ' '.repeat(mark.length));
+        // 項目の中の段落や入れ子のリストは、空行をはさまずに字下げする(コードブロックの中の空行はそのまま)
+        const inner = mdBlocks(kids(li), depth, '\n');
+        const pad = ' '.repeat(mark.length);
+        return mark + inner.split('\n').map((l, i) => (i && l ? pad + l : l)).join('\n');
       }).join('\n');
     }
     if (n.t === 'table') {
