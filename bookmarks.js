@@ -334,6 +334,80 @@ MuseHelper.feature('bookmarks', () => {
     }
   }
 
+  // ---------- Markdown への書き戻し ----------
+  // 書式つきで保存した本文(木構造)を Markdown の文章にする(「Markdownとしてコピー」で、画面にないメッセージのとき)
+  const BLOCK = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'pre', 'blockquote', 'table', 'thead', 'tbody', 'tr', 'hr']);
+  const kids = (n) => (n && Array.isArray(n.c) ? n.c : []);
+  function plainOf(ns) { // コードブロックの中身(改行を保つ)
+    return ns.map((n) => (typeof n === 'string' ? n : n && n.t === 'br' ? '\n' : n ? plainOf(kids(n)) : '')).join('');
+  }
+  function mdInline(ns) {
+    return ns.map((n) => {
+      if (typeof n === 'string') return n;
+      if (!n || typeof n !== 'object') return '';
+      const c = mdInline(kids(n));
+      const wrap = (m) => (c.trim() ? c.replace(/^(\s*)([\s\S]*?)(\s*)$/, `$1${m}$2${m}$3`) : c);
+      switch (n.t) {
+        case 'strong': case 'b': return wrap('**');
+        case 'em': case 'i': return wrap('*');
+        case 'del': case 's': return wrap('~~');
+        case 'code': return '`' + plainOf(kids(n)) + '`';
+        case 'a': return n.h ? `[${c}](${n.h})` : c;
+        case 'br': return '\n';
+        default: return c;
+      }
+    }).join('');
+  }
+  function mdBlocks(ns, depth = 0) {
+    const out = [];
+    let run = [];
+    const flush = () => {
+      const t = mdInline(run).replace(/[ \t]+\n/g, '\n').replace(/^\n+|\s+$/g, '');
+      if (t.trim()) out.push(t);
+      run = [];
+    };
+    for (const n of ns) {
+      if (typeof n === 'string' || !n || !BLOCK.has(n.t)) { run.push(n); continue; }
+      flush();
+      const t = depth > 40 ? '' : mdBlock(n, depth + 1);
+      if (t.trim()) out.push(t);
+    }
+    flush();
+    return out.join('\n\n');
+  }
+  function mdBlock(n, depth) {
+    const h = /^h([1-6])$/.exec(n.t);
+    if (h) return '#'.repeat(+h[1]) + ' ' + mdInline(kids(n)).replace(/\s+/g, ' ').trim();
+    if (n.t === 'hr') return '---';
+    if (n.t === 'pre') return '```\n' + plainOf(kids(n)).replace(/\n+$/, '') + '\n```';
+    if (n.t === 'blockquote') return mdBlocks(kids(n), depth).split('\n').map((l) => (l ? '> ' + l : '>')).join('\n');
+    if (n.t === 'ul' || n.t === 'ol') {
+      let k = 1;
+      return kids(n).filter((li) => li && li.t === 'li').map((li) => {
+        const mark = n.t === 'ol' ? `${k++}. ` : '- ';
+        // 項目の中の段落や入れ子のリストは、空行を詰めて字下げする
+        const inner = mdBlocks(kids(li), depth).replace(/\n{2,}/g, '\n');
+        return mark + inner.split('\n').join('\n' + ' '.repeat(mark.length));
+      }).join('\n');
+    }
+    if (n.t === 'table') {
+      const rows = [];
+      const walk = (ns) => ns.forEach((r) => { if (r && r.t === 'tr') rows.push(r); else if (r && typeof r === 'object') walk(kids(r)); });
+      walk(kids(n));
+      const lines = rows.map((r) => '| ' + kids(r).filter((c) => c && (c.t === 'th' || c.t === 'td'))
+        .map((c) => mdInline(kids(c)).replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|').trim()).join(' | ') + ' |');
+      if (lines.length) {
+        const cols = (lines[0].match(/ \| /g) || []).length + 1;
+        lines.splice(1, 0, '|' + ' --- |'.repeat(cols));
+      }
+      return lines.join('\n');
+    }
+    return mdBlocks(kids(n), depth); // p・div・はぐれた li・tr など
+  }
+  function toMarkdown(nodes) {
+    return mdBlocks(nodes).replace(/\n{3,}/g, '\n\n').trim();
+  }
+
   // 絞り込み用の文字(保存した本文から)
   function flat(nodes) {
     let out = '';
@@ -697,7 +771,26 @@ MuseHelper.feature('bookmarks', () => {
     const go = el('button', 'bm-btn primary', 'メッセージへ移動');
     go.type = 'button';
     go.addEventListener('click', () => jump(id));
-    bar.append(back, go);
+    // 本文のコピー: 「コピー」は表示している文字を、「Markdownとしてコピー」は **太字** や箇条書きなどの記号つきの文章をコピーする
+    const copy = el('button', 'bm-btn', 'コピー');
+    copy.type = 'button';
+    const copyMd = el('button', 'bm-btn', 'Markdownとしてコピー');
+    copyMd.type = 'button';
+    copyMd.title = '**太字** や箇条書きなどの書式を、記号のままコピーします';
+    const done = (btn, label, ok) => {
+      btn.textContent = ok ? 'コピーしました' : 'コピーできませんでした';
+      clearTimeout(btn.__museT);
+      btn.__museT = setTimeout(() => { btn.textContent = label; }, 1500);
+    };
+    copy.addEventListener('click', async () => {
+      const text = (doc.innerText || doc.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+      done(copy, 'コピー', !!text && await M.copyText(text));
+    });
+    copyMd.addEventListener('click', async () => {
+      const text = await markdownOf(id);
+      done(copyMd, 'Markdownとしてコピー', !!text && await M.copyText(text));
+    });
+    bar.append(back, go, copy, copyMd);
     body.appendChild(bar);
     const chat = chatName(b);
     body.appendChild(el('div', 'bm-view-meta', `${chat} ・ ${b.at ? M.when(b.at, M.fmt12(), true) : '時刻不明'} ・ ${b.user ? '自分' : b.agent || M.otherName()}`));
@@ -711,6 +804,18 @@ MuseHelper.feature('bookmarks', () => {
     body.appendChild(doc);
     if (!b.body) body.appendChild(el('div', 'bm-partial', '保存されているのは冒頭の一部だけです。このメッセージが画面に読み込まれると、全文が保存されます。'));
     else if (b.len >= MAX_CHARS) body.appendChild(el('div', 'bm-partial', `とても長いメッセージのため、先頭の約${MAX_CHARS.toLocaleString()}文字だけを保存しています。`));
+  }
+
+  // ブックマークの本文を Markdown で。画面にあるメッセージなら Muse の元の文章を、なければ保存した本文から組み立てる
+  async function markdownOf(id) {
+    const b = marks[id];
+    if (!b) return '';
+    if (findMessage(id)) {
+      const t = await M.requestMarkdown(id);
+      if (t != null && t.trim()) return t;
+    }
+    if (Array.isArray(b.body) && b.body.length) return hasRich(b.body) ? toMarkdown(b.body) : sourceText(b.body);
+    return b.text || '';
   }
 
   // ---------- 移動 ----------

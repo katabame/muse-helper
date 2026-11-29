@@ -6,7 +6,6 @@ MuseHelper.feature('copy-markdown', () => {
   'use strict';
   const M = MuseHelper;
   const ITEM = 'muse-copy-md';
-  const MSG = 'muse-helper';
 
   let lastId = null; // 直前にメニューを開いたメッセージの ID
   let lastAt = 0;
@@ -33,35 +32,8 @@ MuseHelper.feature('copy-markdown', () => {
   document.addEventListener('pointerdown', remember, true);
   document.addEventListener('contextmenu', remember, true);
 
-  // 元の文章を markdown-main.js から受け取る
-  function requestMarkdown(id) {
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => { window.removeEventListener('message', onMsg); resolve(null); }, 2000);
-      function onMsg(e) {
-        const m = e.data;
-        if (e.source !== window || !m || m.source !== MSG || m.type !== 'md-response' || m.id !== id) return;
-        clearTimeout(timer);
-        window.removeEventListener('message', onMsg);
-        resolve(typeof m.text === 'string' ? m.text : null);
-      }
-      window.addEventListener('message', onMsg);
-      window.postMessage({ source: MSG, type: 'md-request', id }, location.origin);
-    });
-  }
-
-  async function copyText(text) {
-    try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.className = 'muse-copy-md-buffer';
-    ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
-    document.body.appendChild(ta);
-    ta.select();
-    let ok = false;
-    try { ok = document.execCommand('copy'); } catch (e) {}
-    ta.remove();
-    return ok;
-  }
+  const requestMarkdown = M.requestMarkdown;
+  const copyText = M.copyText;
 
   // 結果を短く知らせる(画面の下の中央)
   function toast(text) {

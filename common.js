@@ -259,6 +259,35 @@ globalThis.MuseHelper = (() => {
     clearTimeout(el.__museFlash);
     el.__museFlash = setTimeout(() => el.classList.remove('muse-helper-flash'), 1600);
   }
+  // 文字をクリップボードへ(使えなければ execCommand で)。コピーできたら true
+  async function copyText(text) {
+    try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.className = 'muse-copy-md-buffer';
+    ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    ta.remove();
+    return ok;
+  }
+  // 画面にあるメッセージの元の文章(Markdown)を markdown-main.js(MAIN world)から受け取る。読めなければ null
+  function requestMarkdown(id) {
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => { window.removeEventListener('message', onMsg); resolve(null); }, 2000);
+      function onMsg(e) {
+        const m = e.data;
+        if (e.source !== window || !m || m.source !== 'muse-helper' || m.type !== 'md-response' || m.id !== id) return;
+        clearTimeout(timer);
+        window.removeEventListener('message', onMsg);
+        resolve(typeof m.text === 'string' ? m.text : null);
+      }
+      window.addEventListener('message', onMsg);
+      window.postMessage({ source: 'muse-helper', type: 'md-request', id }, location.origin);
+    });
+  }
   // 時間の長さ: 「12秒」「3分20秒」「1時間5分」「2日と3時間」
   function duration(ms) {
     const s = Math.round(ms / 1000);
@@ -542,7 +571,7 @@ globalThis.MuseHelper = (() => {
     HOUR, DAY, WEEK,
     resetDate, forecast, severity, when, projText,
     composerInput, composerLayout, charCount,
-    PENDING_DRAFT, messages, messageText, scrollToMessage, duration, ALT, SHORTCUTS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
+    PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, requestMarkdown, duration, ALT, SHORTCUTS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
     FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, everyTick,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)
     fmt12: () => document.documentElement.getAttribute('data-muse-ts-format') === '12',
