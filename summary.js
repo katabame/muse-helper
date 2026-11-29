@@ -1,0 +1,371 @@
+// 週次サマリーの画像(isolated world)。今週の使用率と利用の記録を 1200×675 の画像(PNG)に描き、保存・コピーできるようにする。
+// - 開き方: 設定画面の「利用の記録」→「週次サマリーを画像で作る」/ コマンドパレットの「週次サマリーを画像で作る」
+// - 週は使用率のリセットで区切る(リセット日時が分からなければ、今日までの7日間)
+// - 中身: 使用率と週の推移(目安の線つき)・送ったメッセージ / 届いた返信 / 送った文字数 / ブックマークの数(先週との差)・
+//   日ごとのメッセージ数(自分 / 相手)・よく送る時間帯。メッセージの本文や会話の名前は入れない(人に見せても困らないように)
+// - 色: 自分 = 紫、相手 = オレンジ、使用率 = 青(明るい表示・暗い表示それぞれで、色覚の違いでも見分けられることを確かめた組み合わせ)。
+//   色だけに頼らないよう、凡例と数字を必ず添える
+MuseHelper.feature('summary', () => {
+  'use strict';
+  const M = MuseHelper;
+  const ID = 'muse-helper-summary';
+  const W = 1200, H = 675, SCALE = 2;
+  const DAY = 24 * 60 * 60 * 1000, WEEK = 7 * DAY;
+  const WD = ['日', '月', '火', '水', '木', '金', '土'];
+
+  const THEME = {
+    light: { bg: '#f7f6f3', card: '#ffffff', ink: '#1a1a19', sub: '#5f5e5a', muted: '#8a8984', grid: 'rgba(0,0,0,.08)', me: '#6a4ce2', other: '#f47230', usage: '#257de0', empty: 'rgba(0,0,0,.06)' },
+    dark: { bg: '#1c1c1b', card: '#262624', ink: '#f0efec', sub: '#b9b8b3', muted: '#8f8e89', grid: 'rgba(255,255,255,.08)', me: '#9887ef', other: '#e76624', usage: '#338ced', empty: 'rgba(255,255,255,.06)' },
+  };
+
+  const style = document.createElement('style');
+  style.textContent = `
+    #${ID} { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 2147483001;
+      width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box; padding: 14px 16px 16px;
+      font: 13px/1.5 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1); border-radius: 14px;
+      box-shadow: 0 12px 40px rgba(0,0,0,.25); pointer-events: auto; }
+    html.dark #${ID} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
+    #${ID} button { all: unset; box-sizing: border-box; cursor: pointer; }
+    #${ID} button:focus-visible { outline: 2px solid #2a78d6; outline-offset: 2px; }
+    #${ID} .sm-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 15px; font-weight: 600; }
+    #${ID} .sm-head span { flex: 1; }
+    #${ID} .sm-close { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; opacity: .6; }
+    #${ID} .sm-close:hover { opacity: 1; background: rgba(128,128,128,.15); }
+    #${ID} img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid rgba(128,128,128,.2); }
+    #${ID} .sm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+    #${ID} .sm-btn { padding: 6px 14px; border-radius: 8px; font-weight: 600; background: rgba(128,128,128,.16); }
+    #${ID} .sm-btn:hover { background: rgba(128,128,128,.26); }
+    #${ID} .sm-btn.primary { color: #fff; background: #2a78d6; }
+    #${ID} .sm-btn.primary:hover { background: #1f66bd; }
+    #${ID} .sm-status { flex: 1; min-width: 12em; font-size: 12px; opacity: .7; }
+    #${ID} .sm-note { margin-top: 8px; font-size: 11px; opacity: .6; }`;
+  document.documentElement.appendChild(style);
+
+  // ---------- データ ----------
+  const load = () => new Promise((resolve) => {
+    try {
+      chrome.storage.local.get([M.USAGE_KEY, M.HISTORY_KEY, M.ACTIVITY_KEY, M.BOOKMARKS_KEY], (v) => resolve(v || {}));
+    } catch (e) { resolve({}); }
+  });
+
+  function compute(v, now) {
+    const state = v[M.USAGE_KEY] || null;
+    const history = Array.isArray(v[M.HISTORY_KEY]) ? v[M.HISTORY_KEY] : [];
+    const days = (v[M.ACTIVITY_KEY] && v[M.ACTIVITY_KEY].days) || {};
+    const marks = v[M.BOOKMARKS_KEY] || {};
+    const f = state ? M.forecast(state, history, now) : null;
+    // 週の区切り: リセット日時から。分からなければ今日までの7日間
+    let start, end, byReset = false;
+    if (f && !f.resetPassed) { start = f.weekStart; end = f.resetAt; byReset = true; } else {
+      const t = new Date(now); t.setHours(0, 0, 0, 0);
+      start = t.getTime() - 6 * DAY; end = start + WEEK;
+    }
+    const dayList = (from) => Array.from({ length: 7 }, (_, i) => {
+      const t = from + i * DAY;
+      return { t, key: M.dayKey(t), d: days[M.dayKey(t)] || {} };
+    });
+    const week = dayList(start), prev = dayList(start - WEEK);
+    const sum = (list, k) => list.reduce((n, x) => n + (Number(x.d[k]) || 0), 0);
+    const hours = Array(24).fill(0);
+    for (const x of week) for (const [h, n] of Object.entries(x.d.hours || {})) if (hours[h] != null) hours[h] += Number(n) || 0;
+    const bm = (from, to) => Object.values(marks).filter((b) => b && b.savedAt >= from && b.savedAt < to).length;
+    // 使用率の推移: 今週の記録(最後に値が下がった後だけ)と、今の値
+    let pts = history.filter((s) => s && Number.isFinite(s.used) && s.at >= start && s.at <= now).sort((a, b) => a.at - b.at);
+    for (let i = pts.length - 1; i > 0; i--) if (pts[i].used < pts[i - 1].used) { pts = pts.slice(i); break; }
+    if (state && Number.isFinite(state.used) && state.at >= start && (!pts.length || state.at > pts[pts.length - 1].at)) pts.push({ used: state.used, at: state.at });
+    return {
+      now, start, end, byReset, week, f,
+      used: state && Number.isFinite(state.used) && (!f || !f.resetPassed) ? state.used : null,
+      sent: sum(week, 'sent'), recv: sum(week, 'recv'), sentChars: sum(week, 'sentChars'), recvChars: sum(week, 'recvChars'),
+      prevSent: sum(prev, 'sent'), prevRecv: sum(prev, 'recv'), prevSentChars: sum(prev, 'sentChars'),
+      bookmarks: bm(start, Math.min(now, end) + 1), prevBookmarks: bm(start - WEEK, start),
+      hours, pts,
+    };
+  }
+
+  // ---------- 描画 ----------
+  const fmtDate = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}(${WD[d.getDay()]})`; };
+  const num = (n) => Math.round(n).toLocaleString('ja-JP');
+  const diff = (a, b) => (b ? `${a - b >= 0 ? '+' : '−'}${num(Math.abs(a - b))}` : '');
+
+  function roundRect(ctx, x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+  // 棒: 上の角だけ丸め、下は基線にそろえる
+  function bar(ctx, x, y, w, h, color) {
+    if (h <= 0) return;
+    const r = Math.min(4, w / 2, h);
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    ctx.lineTo(x, y + r);
+    ctx.arcTo(x, y, x + r, y, r);
+    ctx.lineTo(x + w - r, y);
+    ctx.arcTo(x + w, y, x + w, y + r, r);
+    ctx.lineTo(x + w, y + h);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+  function text(ctx, s, x, y, size, color, opts = {}) {
+    ctx.font = `${opts.weight || 400} ${size}px ${M.FONT}`;
+    ctx.fillStyle = color;
+    ctx.textAlign = opts.align || 'left';
+    ctx.textBaseline = opts.base || 'alphabetic';
+    ctx.fillText(s, x, y);
+    return ctx.measureText(s).width;
+  }
+  function card(ctx, c, x, y, w, h) {
+    roundRect(ctx, x, y, w, h, 18);
+    ctx.fillStyle = c.card;
+    ctx.fill();
+  }
+  function legend(ctx, c, x, y, items) {
+    let cx = x;
+    for (const [label, color] of items) {
+      roundRect(ctx, cx, y - 10, 12, 12, 3);
+      ctx.fillStyle = color;
+      ctx.fill();
+      cx += 18 + text(ctx, label, cx + 18, y, 14, c.sub) + 16;
+    }
+  }
+
+  function draw(s, dark) {
+    const c = dark ? THEME.dark : THEME.light;
+    const cv = document.createElement('canvas');
+    cv.width = W * SCALE;
+    cv.height = H * SCALE;
+    const ctx = cv.getContext('2d');
+    ctx.scale(SCALE, SCALE);
+    ctx.fillStyle = c.bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // 見出し
+    const name = M.otherName();
+    text(ctx, name && name !== '相手' ? `${name}との1週間` : 'Muse での1週間', 48, 76, 34, c.ink, { weight: 700 });
+    const last = Math.min(s.now, s.end - 1);
+    text(ctx, `${fmtDate(s.start)} 〜 ${fmtDate(last)}${s.byReset ? '' : '(直近7日)'}`, W - 48, 76, 20, c.sub, { align: 'right' });
+
+    // 使用率(左上)
+    const ux = 48, uy = 108, uw = 520, uh = 262;
+    card(ctx, c, ux, uy, uw, uh);
+    text(ctx, '今週の使用率', ux + 28, uy + 40, 16, c.sub);
+    if (s.used != null) {
+      const wv = text(ctx, `${Math.round(s.used)}%`, ux + 28, uy + 104, 64, c.ink, { weight: 700 });
+      const f = s.f;
+      const notes = [];
+      if (f && !f.resetPassed) {
+        const left = f.resetAt - s.now;
+        notes.push(left > DAY ? `リセットまで あと${Math.floor(left / DAY)}日` : `リセットまで あと${Math.max(1, Math.round(left / 3600000))}時間`);
+        if (Number.isFinite(f.diff)) notes.push(Math.abs(f.diff) < 1 ? '目安どおり' : `目安より ${Math.round(Math.abs(f.diff))}% ${f.diff > 0 ? '多い' : '少ない'}`);
+      }
+      // カードの右端に入りきらなければ、文字を小さくする
+      const room = uw - 28 - wv - 16 - 24, line = notes.join(' ・ ');
+      let size = 16;
+      ctx.font = `400 ${size}px ${M.FONT}`;
+      while (size > 11 && ctx.measureText(line).width > room) { size--; ctx.font = `400 ${size}px ${M.FONT}`; }
+      text(ctx, line, ux + 28 + wv + 16, uy + 100, size, c.sub);
+    } else {
+      text(ctx, '—', ux + 28, uy + 104, 64, c.muted, { weight: 700 });
+      text(ctx, '設定画面の「一般」(利用状況)を開くと取得します', ux + 100, uy + 100, 14, c.muted);
+    }
+    // 推移(週の始まり 0% → リセット 100% の目安の線と、記録の線)
+    const gx = ux + 28, gy = uy + 128, gw = uw - 56, gh = 106;
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = c.grid;
+    for (const p of [0, 50, 100]) {
+      const y = gy + gh - (p / 100) * gh;
+      ctx.beginPath(); ctx.moveTo(gx, y); ctx.lineTo(gx + gw, y); ctx.stroke();
+      text(ctx, `${p}%`, gx + gw, y - 4, 11, c.muted, { align: 'right' });
+    }
+    const X = (t) => gx + ((t - s.start) / (s.end - s.start)) * gw;
+    const Y = (u) => gy + gh - (Math.min(100, Math.max(0, u)) / 100) * gh;
+    if (s.byReset) {
+      ctx.setLineDash([5, 5]);
+      ctx.strokeStyle = c.muted;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(X(s.start), Y(0)); ctx.lineTo(X(s.end), Y(100)); ctx.stroke();
+      ctx.setLineDash([]);
+      // 「目安」は点線の途中(右の目盛りの「100%」と重ならない位置)に添える
+      const mt = s.start + (s.end - s.start) * 0.8;
+      text(ctx, '目安', X(mt) - 6, Y(80) - 6, 11, c.muted, { align: 'right' });
+    }
+    if (s.pts.length) {
+      ctx.strokeStyle = c.usage;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      s.pts.forEach((p, i) => (i ? ctx.lineTo(X(p.at), Y(p.used)) : ctx.moveTo(X(p.at), Y(p.used))));
+      ctx.stroke();
+      const lp = s.pts[s.pts.length - 1];
+      ctx.beginPath(); ctx.arc(X(lp.at), Y(lp.used), 5, 0, Math.PI * 2);
+      ctx.fillStyle = c.usage; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = c.card; ctx.stroke();
+    }
+    // 日付の目盛り(週の始まりと終わり)
+    text(ctx, fmtDate(s.start), gx, gy + gh + 18, 11, c.muted);
+    text(ctx, fmtDate(s.end - 1), gx + gw, gy + gh + 18, 11, c.muted, { align: 'right' });
+
+    // 数のタイル(右上 2×2)
+    const tiles = [
+      ['送ったメッセージ', num(s.sent), diff(s.sent, s.prevSent)],
+      [`届いた返信`, num(s.recv), diff(s.recv, s.prevRecv)],
+      ['送った文字数', num(s.sentChars), diff(s.sentChars, s.prevSentChars)],
+      ['ブックマーク', num(s.bookmarks), diff(s.bookmarks, s.prevBookmarks)],
+    ];
+    const tx = 592, ty = 108, tw = (W - 48 - tx - 16) / 2, th = (uh - 16) / 2;
+    tiles.forEach(([label, value, d], i) => {
+      const x = tx + (i % 2) * (tw + 16), y = ty + Math.floor(i / 2) * (th + 16);
+      card(ctx, c, x, y, tw, th);
+      text(ctx, label, x + 24, y + 36, 15, c.sub);
+      const vw = text(ctx, value, x + 24, y + 88, 40, c.ink, { weight: 700 });
+      if (d) text(ctx, `先週より ${d}`, x + 24 + vw + 12, y + 86, 14, c.muted);
+    });
+
+    // 日ごとのメッセージ(左下)
+    const dx = 48, dy = 388, dw = 640, dh = 239;
+    card(ctx, c, dx, dy, dw, dh);
+    text(ctx, '日ごとのメッセージ', dx + 28, dy + 38, 16, c.sub);
+    legend(ctx, c, dx + dw - 190, dy + 37, [['自分', c.me], [name && name !== '相手' ? name : '相手', c.other]]);
+    const bx = dx + 28, by = dy + 62, bw = dw - 56, bh = 128;
+    const max = Math.max(1, ...s.week.map((x) => Math.max(Number(x.d.sent) || 0, Number(x.d.recv) || 0)));
+    const slot = bw / 7, gw2 = Math.min(22, (slot - 20) / 2);
+    let best = -1, bestN = 0;
+    s.week.forEach((x, i) => { const n = (Number(x.d.sent) || 0) + (Number(x.d.recv) || 0); if (n > bestN) { bestN = n; best = i; } });
+    ctx.strokeStyle = c.grid; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(bx, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.stroke();
+    s.week.forEach((x, i) => {
+      const cx = bx + slot * i + slot / 2;
+      const future = x.t > s.now;
+      const hs = ((Number(x.d.sent) || 0) / max) * bh, hr = ((Number(x.d.recv) || 0) / max) * bh;
+      if (future) {
+        bar(ctx, cx - gw2 - 1, by + bh - 4, gw2 * 2 + 2, 4, c.empty);
+      } else {
+        bar(ctx, cx - gw2 - 1, by + bh - hs, gw2, hs, c.me);
+        bar(ctx, cx + 1, by + bh - hr, gw2, hr, c.other);
+      }
+      const d = new Date(x.t);
+      text(ctx, `${d.getMonth() + 1}/${d.getDate()}`, cx, by + bh + 22, 12, future ? c.muted : c.sub, { align: 'center' });
+      text(ctx, WD[d.getDay()], cx, by + bh + 40, 12, c.muted, { align: 'center' });
+      // 数字は一番多かった日だけ(すべての棒には付けない)
+      if (i === best && bestN) text(ctx, `${num(bestN)}件`, cx, by + bh - Math.max(hs, hr) - 8, 13, c.ink, { align: 'center', weight: 600 });
+    });
+
+    // よく送る時間帯(右下)
+    const hx = 704, hy = 388, hw = W - 48 - hx, hh = 239;
+    card(ctx, c, hx, hy, hw, hh);
+    text(ctx, 'よく送る時間帯', hx + 28, hy + 38, 16, c.sub);
+    const hmax = Math.max(...s.hours);
+    const peak = s.hours.indexOf(hmax);
+    if (hmax > 0) text(ctx, `${peak}時台が一番多い`, hx + hw - 28, hy + 38, 14, c.ink, { align: 'right', weight: 600 });
+    const ax = hx + 28, ay = hy + 62, aw = hw - 56, ah = 128;
+    const hs2 = aw / 24;
+    ctx.strokeStyle = c.grid;
+    ctx.beginPath(); ctx.moveTo(ax, ay + ah); ctx.lineTo(ax + aw, ay + ah); ctx.stroke();
+    if (hmax > 0) {
+      s.hours.forEach((n, h) => bar(ctx, ax + hs2 * h + 1, ay + ah - (n / hmax) * ah, hs2 - 2, (n / hmax) * ah, c.me));
+    } else {
+      text(ctx, 'まだ記録がありません', ax + aw / 2, ay + ah / 2, 14, c.muted, { align: 'center' });
+    }
+    for (const h of [0, 6, 12, 18]) text(ctx, `${h}時`, ax + hs2 * h + hs2 / 2, ay + ah + 22, 12, c.muted, { align: 'center' });
+    text(ctx, '自分が送ったメッセージ', ax, ay + ah + 40, 12, c.muted);
+
+    // 隅に名前
+    text(ctx, 'Muse Helper', W - 48, H - 18, 13, c.muted, { align: 'right' });
+    return cv;
+  }
+
+  // ---------- パネル ----------
+  const panel = () => document.getElementById(ID);
+  let blob = null, url = '';
+
+  function close() {
+    const p = panel();
+    if (p) p.remove();
+    document.removeEventListener('pointerdown', outside, true);
+    document.removeEventListener('keydown', onKey, true);
+    if (url) URL.revokeObjectURL(url);
+    url = '';
+    blob = null;
+  }
+  function outside(e) { if (panel() && !panel().contains(e.target)) close(); }
+  function onKey(e) {
+    if (e.key === 'Escape' && panel()) { e.preventDefault(); e.stopPropagation(); close(); }
+  }
+
+  async function open() {
+    if (!M.alive()) return;
+    close();
+    const p = M.el('div');
+    p.id = ID;
+    p.lang = 'ja';
+    p.setAttribute('role', 'dialog');
+    p.setAttribute('aria-label', '週次サマリー');
+    const head = M.el('div', 'sm-head');
+    head.appendChild(M.el('span', '', '週次サマリー'));
+    const x = M.el('button', 'sm-close');
+    x.type = 'button';
+    x.setAttribute('aria-label', '閉じる');
+    x.appendChild(M.icon(M.ICON_CROSS));
+    x.addEventListener('click', close);
+    head.appendChild(x);
+    const img = M.el('img');
+    img.alt = '';
+    const bar = M.el('div', 'sm-bar');
+    const save = M.el('button', 'sm-btn', '画像を保存');
+    save.type = 'button';
+    const copy = M.el('button', 'sm-btn primary', '画像をコピー'); // 既定の操作(最初に置き、フォーカスする)
+    copy.type = 'button';
+    const status = M.el('div', 'sm-status', '作っています…');
+    status.setAttribute('role', 'status');
+    bar.append(copy, save, status);
+    const note = M.el('div', 'sm-note', 'メッセージの本文や会話の名前は入りません。数は、muse.ai を開いている間に Muse Helper が数えたものです。');
+    p.append(head, img, bar, note);
+    // 設定画面(Radix のダイアログ)の上で開いても、押したときに設定画面が閉じないように
+    p.addEventListener('pointerdown', (e) => e.stopPropagation());
+    document.body.appendChild(p);
+    setTimeout(() => {
+      document.addEventListener('pointerdown', outside, true);
+      document.addEventListener('keydown', onKey, true);
+    });
+
+    const now = Date.now();
+    const s = compute(await load(), now);
+    await document.fonts.ready.catch(() => {});
+    const cv = draw(s, document.documentElement.classList.contains('dark'));
+    blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+    if (!panel() || panel() !== p || !blob) return;
+    url = URL.createObjectURL(blob);
+    img.src = url;
+    img.alt = `週次サマリー: 使用率 ${s.used != null ? Math.round(s.used) + '%' : '不明'}、送ったメッセージ ${s.sent}件、届いた返信 ${s.recv}件、送った文字数 ${s.sentChars}文字、ブックマーク ${s.bookmarks}件` +
+      (Math.max(...s.hours) > 0 ? `、よく送る時間帯は ${s.hours.indexOf(Math.max(...s.hours))}時台` : '');
+    status.textContent = '';
+    const file = `muse-summary-${M.dayKey(now)}.png`;
+    save.addEventListener('click', () => {
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = file;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      status.textContent = `${file} を保存しました`;
+    });
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })]);
+        status.textContent = 'コピーしました。X の投稿欄などに貼り付けられます';
+      } catch (e) {
+        status.textContent = 'コピーできませんでした。「画像を保存」を使ってください';
+      }
+    });
+    copy.focus({ preventScroll: true });
+  }
+
+  M.summary = { open, close };
+});

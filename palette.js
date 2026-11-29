@@ -140,6 +140,7 @@ MuseHelper.feature('palette', () => {
     const list = [
       { id: 'settings', title: 'Muse Helper の設定を開く', kw: 'せってい みゅーずへるぱー settings 設定画面', ok: () => !!M.openSettings, run: () => M.openSettings() },
       { id: 'whatsnew', title: 'この版の変更点を見る', kw: 'へんこうてん りりーすのーと あっぷでーと whatsnew release', ok: () => !!M.whatsNew, run: () => M.whatsNew.show() },
+      { id: 'summary', title: '週次サマリーを画像で作る', kw: 'しゅうじ さまりー がぞう まとめ いっしゅうかん summary', ok: () => !!M.summary, run: () => M.summary.open() },
       { id: 'badge', title: '使用率バッジの縮小表示を切り替える', kw: 'しようりつ ばっじ しゅくしょう ちいさく usage badge', ok: () => true, run: toggleBadge },
       { id: 'bookmarks', sc: 'bookmarks', title: 'ブックマークの一覧を開く', kw: 'ぶっくまーく いちらん', ok: () => !!M.bookmarks, run: () => M.bookmarks.open() },
       { id: 'drafts', sc: 'drafts', title: '下書きの一覧を開く', kw: 'したがき いちらん', ok: () => !!M.draftList, run: () => M.draftList.open() },

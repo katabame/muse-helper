@@ -678,6 +678,12 @@
     wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '利用の記録'));
     const card = el('div', 'muse-helper-activity bg-fill-secondary-elevated rounded-16 p-1.5');
     wrap.appendChild(card);
+    // 週次サマリーの画像(summary.js)
+    const sum = el('div', 'muse-helper-summary-open bg-fill-secondary-elevated rounded-16 p-1.5 mt-2');
+    sum.appendChild(actionRow('muse-helper-summary-row', 'button', '週次サマリーを画像で作る',
+      '今週の使用率と利用の記録を1枚の画像にします。保存したり、コピーして X などに貼ったりできます',
+      () => { if (MuseHelper.summary) MuseHelper.summary.open(); }));
+    wrap.appendChild(sum);
     return wrap;
   }
 
@@ -1366,7 +1372,7 @@
 
   // 上級者モードでオフにした機能の「一覧を開く」は出さない(押しても開けないため)。
   // オフにした機能はページを読み込み直すまで動き続けるので、今動いているか(MuseHelper.bookmarks などがあるか)で決める
-  const FEATURE_ROWS = [['muse-helper-bm-open', 'bookmarks'], ['muse-helper-drafts-open', 'draftList']];
+  const FEATURE_ROWS = [['muse-helper-bm-open', 'bookmarks'], ['muse-helper-drafts-open', 'draftList'], ['muse-helper-summary-open', 'summary']];
   function syncFeatureRows(pane) {
     for (const [cls, api] of FEATURE_ROWS) {
       const show = !!MuseHelper[api];
