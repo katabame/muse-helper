@@ -171,8 +171,9 @@
     autoRow.style.cssText = 'margin-top:3px;font-size:11px;white-space:nowrap;display:none;color:#c4b5fd';
     upd.addEventListener('click', (e) => {
       if (!MuseHelper.diskNewer(update)) {
-        // 自動更新のフォルダを設定してあれば、自動更新のウィンドウを開く。なければ zip をダウンロードする(リンクのまま)
-        if (!autoUpdate()) return;
+        // フォルダから読み込んだ拡張機能なら、自動更新のウィンドウを開く(フォルダが未設定なら、そこで選んでもらってから更新する)。
+        // ストアなどから入れたときは zip をダウンロードする(リンクのまま)
+        if (!canAutoUpdate()) return;
         e.preventDefault();
         try { chrome.runtime.sendMessage({ type: 'museOpenUpdater', tag: update.latest }); } catch (err) {}
         return;
@@ -226,6 +227,8 @@
 
   // 新しい版を自動更新(updater.html)で入れられるか(フォルダから読み込んだ拡張機能で、フォルダを設定してある)
   const autoUpdate = () => !!(updater && updater.folder && update && update.unpacked);
+  // 自動更新のウィンドウで更新できるか(フォルダが未設定でも、そこで選んでもらえば更新できる)
+  const canAutoUpdate = () => !!(update && update.unpacked);
 
   function renderUpdate() {
     const cur = MuseHelper.version();
@@ -236,12 +239,14 @@
       upd.title = 'Muse Helper を再読み込みし、muse.ai のタブを読み込み直して新しい版にします';
       upd.style.display = 'block';
     } else if (update && update.latest && MuseHelper.isNewer(update.latest, cur)) {
-      upd.textContent = `⬆ ${update.latest} があります — クリックで${autoUpdate() ? '更新' : 'ダウンロード'}`;
+      upd.textContent = autoUpdate() ? `⬆ ${update.latest} があります — クリックで更新`
+        : canAutoUpdate() ? `⬆ ${update.latest} があります — クリックで更新(最初にフォルダを選びます)`
+        : `⬆ ${update.latest} があります — クリックでダウンロード`;
       upd.href = MuseHelper.zipUrl(update.latest);
       upd.title = autoUpdate()
         ? `${update.latest} をダウンロードして「${updater.folder}」に展開し、自動で再読み込みします(現在 v${cur}。変更点は更新後に表示します)`
-        : update.unpacked
-        ? `${update.latest} の zip をダウンロードします(現在 v${cur})。展開してインストールしたフォルダに上書きすると、ここから再読み込みで更新できます(変更点は更新後に表示します)`
+        : canAutoUpdate()
+        ? `自動更新の画面を開きます(現在 v${cur})。Muse Helper をインストールしたフォルダを一度選ぶと、${update.latest} をダウンロードして展開し、自動で再読み込みします。次からはクリックするだけで更新できます(変更点は更新後に表示します)`
         : `${update.latest} の zip をダウンロードします(現在 v${cur})`;
       upd.style.display = 'block';
     } else {

@@ -62,6 +62,8 @@
     $('update').hidden = !tag || !handle || stale;
     $('update').disabled = busy;
     $('update').textContent = `${tag} に更新する`;
+    // 更新するときにフォルダが未設定なら、フォルダを選ばずに zip で更新する方法も示す
+    $('alt').hidden = !tag || !!handle || stale;
   }
 
   // ---------- フォルダの確認 ----------
@@ -275,6 +277,7 @@
 
   (async () => {
     const cur = M.version();
+    if (tag) $('zip').href = M.zipUrl(tag);
     if (tag) {
       $('title').textContent = `Muse Helper を ${tag} に更新`;
       $('lead').textContent = `現在の版は v${cur} です。zip をダウンロードしてフォルダに展開し、自動で再読み込みします。`;
@@ -285,7 +288,7 @@
     handle = await loadHandle();
     render();
     if (!handle) {
-      if (tag) status('まず、Muse Helper をインストールしたフォルダを選んでください。');
+      if (tag) status('まず、Muse Helper をインストールしたフォルダを選んでください。一度選んでおくと、次からはバッジや設定画面のボタンを押すだけで更新できます。');
       return;
     }
     if (tag && !M.isNewer(tag, cur)) { stale = true; render(); status(`${tag} は今の版(v${cur})より新しくありません。`); return; }

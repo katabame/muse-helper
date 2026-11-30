@@ -1536,17 +1536,21 @@
       link.href = MuseHelper.zipUrl(u.latest);
       link.querySelector('.text-subheadline').textContent = `${u.latest} をダウンロード(zip)`;
     }
-    // 自動更新のフォルダを設定してあれば「更新」、なければ zip のダウンロード
+    // フォルダから読み込んだ拡張機能なら「更新」(自動更新のフォルダが未設定なら、更新の画面で選んでもらう)。
+    // zip のダウンロードは、フォルダが未設定のときも別の方法として残す(git で管理しているフォルダなど)
     const auto = !!(updater && updater.folder && u && u.unpacked);
+    const canAuto = !!(u && u.unpacked);
     link.style.display = has && !disk && !auto ? '' : 'none';
     linkDivider.style.display = has && !disk && !auto ? '' : 'none';
     const autoRow = pane.querySelector('.muse-helper-upd-auto');
     if (autoRow) {
-      autoRow.style.display = has && !disk && auto ? '' : 'none';
-      pane.querySelector('.muse-helper-upd-auto-divider').style.display = has && !disk && auto ? '' : 'none';
-      if (has && auto) {
+      autoRow.style.display = has && !disk && canAuto ? '' : 'none';
+      pane.querySelector('.muse-helper-upd-auto-divider').style.display = has && !disk && canAuto ? '' : 'none';
+      if (has && canAuto) {
         autoRow.querySelector('.text-subheadline').textContent = `${u.latest} に更新`;
-        autoRow.querySelector('.text-caption-1').textContent = `ダウンロードして「${updater.folder}」に展開し、自動で再読み込みします。変更点は更新後に表示します`;
+        autoRow.querySelector('.text-caption-1').textContent = auto
+          ? `ダウンロードして「${updater.folder}」に展開し、自動で再読み込みします。変更点は更新後に表示します`
+          : '最初に Muse Helper をインストールしたフォルダを選ぶと、ダウンロード・展開・再読み込みまで自動で行います。次からはボタンを押すだけで更新できます';
       }
     }
     // 自動更新のフォルダ(フォルダから読み込んだ拡張機能のときだけ)
@@ -1555,9 +1559,14 @@
       const show = !!(u && u.unpacked);
       folderRow.style.display = show ? '' : 'none';
       pane.querySelector('.muse-helper-upd-folder-divider').style.display = show ? '' : 'none';
-      folderRow.querySelector('.text-caption-1').textContent = updater && updater.folder
+      const set = !!(updater && updater.folder);
+      // 未設定のときは目立たせて、設定を促す
+      const folderTitle = folderRow.querySelector('.text-subheadline');
+      folderTitle.textContent = set ? '自動更新のフォルダ' : '自動更新のフォルダを設定する';
+      folderTitle.style.color = set ? '' : '#2a78d6';
+      folderRow.querySelector('.text-caption-1').textContent = set
         ? `「${updater.folder}」に展開します(押して変更・解除)`
-        : '未設定 — インストールしたフォルダを選んでおくと、新しい版をボタン1つで更新できます(git で管理しているフォルダは除く)';
+        : '未設定 — Muse Helper をインストールしたフォルダを一度選んでおくと、新しい版が出たときにボタン1つで更新できます(git で管理しているフォルダは除く)';
     }
     const linkSub = link.querySelector('.text-caption-1');
     if (linkSub) linkSub.textContent = u && u.unpacked
