@@ -1,0 +1,37 @@
+# Muse Helper
+
+muse.ai(Muse のデスクトップ Web 版)向けの Chrome 拡張機能(Manifest V3)。リポジトリは `katabame/muse-helper`。
+機能・仕組み・制約は README.md にまとまっている。
+
+## やりとり
+
+- 返答は日本語で書く。
+
+## 「push it」と言われたら
+
+1. 作業用のブランチを作ってコミットする(例: `fix/…`・`feat/…`・`docs/…`)。コミットメッセージは英語で、最後に `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` を付ける。
+2. main に `git merge --ff-only` で取り込む。
+3. 作業用のブランチを消す。
+4. `git push origin main` する。
+
+## 「vX.Y.Z でリリースして」と言われたら
+
+1. `git fetch --tags` して、前の版からのコミット(`git log --oneline v<前の版>..HEAD`)を確かめる。
+2. リリースノートをスクラッチパッドに `notes-vX.Y.Z.md` として書く(書き方は下)。
+3. `release/vX.Y.Z` ブランチで `manifest.json` の4行目の `"version"` を上げ、「Bump version to X.Y.Z」でコミットする(Co-Authored-By 付き)。
+4. main に fast-forward で取り込み、ブランチを消して push する。
+5. `gh release create vX.Y.Z --target <そのコミットの完全な SHA> --title vX.Y.Z --notes-file <ノート>` でリリースする。
+6. `git fetch --tags` のあと、`git show vX.Y.Z:manifest.json` の版と、`gh api repos/katabame/muse-helper/releases/latest` のタグ・コミットを確かめる。
+
+### リリースノートの書き方
+
+- 見出しは `## 変更点`(中に `### 新機能` / `### 改善`。必要なら `### お知らせ`)と `## 更新方法`。
+- 項目は「- **短い名前**: 説明」の形で、利用者に分かる言葉で書く。
+- `**太字**` のように Markdown の記号そのものを書くときはバッククォートで囲む。
+- `## 更新方法` は前の版のリリースと同じ3通り(v0.9.0 以降 / v0.7.4〜v0.8.9 / v0.7.3 以前)にし、版の番号だけ新しくする。前の版の本文は `gh release view v<前の版> --json body --jq .body` で取れる。
+
+## 作業の進め方
+
+- 機能を足したり変えたりしたら、README.md の該当箇所も合わせて直す。
+- 動作の確認は Claude in Chrome で muse.ai を開いて行う。デベロッパーモードがオンなので、ファイルを保存すると拡張機能と muse.ai のタブが数秒で自動で読み込み直される。
+- 確認のときは、メッセージの送信・設定の変更・ファイルの保存など、利用者のデータが変わる操作はしない(必要なら先に聞く)。
