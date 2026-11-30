@@ -8,7 +8,8 @@
 #      - すでに Muse Helper が入っているフォルダなら上書きして更新する(新しい版にないファイルは消さない)
 #      - git で管理しているフォルダ(.git がある)には書き込まない(git pull で更新してもらう)
 #      - Muse Helper ではないファイルが入っているフォルダには書き込まない
-#   2. フォルダのパスをクリップボードにコピーし、Chrome で chrome://extensions を開く
+#   2. chrome://extensions をクリップボードに入れて Chrome を開き、アドレスバーに貼り付けてもらう
+#      (Chrome はコマンドラインで渡された chrome:// の URL を開かないため)。開いたらフォルダのパスに入れ替える
 #   3. 「パッケージ化されていない拡張機能を読み込む」までの手順を表示し、最後に muse.ai を開く
 #
 # 管理者権限は使わず、書き込むのは選んだフォルダと一時フォルダだけです。
@@ -151,11 +152,32 @@
 
     # ---------- Chrome に読み込む ----------
     Step 'Chrome に読み込みます'
+    # Chrome はコマンドラインで渡された chrome:// の URL を開かない(空のウィンドウになる)ため、
+    # chrome://extensions をクリップボードに入れて、アドレスバーに貼り付けてもらう
+    $clip = $true
+    try { Set-Clipboard -Value 'chrome://extensions' } catch { $clip = $false }
+
+    Write-Host ''
+    Write-Host '  まず、Chrome で拡張機能のページ(chrome://extensions)を開きます。' -ForegroundColor White
+    if ($clip) {
+      Write-Host '  chrome://extensions をクリップボードにコピーしました。Chrome のアドレスバーをクリックし、'
+      Write-Host '  Ctrl+V で貼り付けて Enter を押してください。'
+    } else {
+      Write-Host '  Chrome のアドレスバーに chrome://extensions と入力して Enter を押してください。'
+    }
+    Write-Host ''
+    if ($chrome) {
+      Read-Host '  Enter を押すと Chrome のウィンドウを開きます' | Out-Null
+      try { Start-Process -FilePath $chrome } catch { Warn 'Chrome を開けませんでした。自分で Chrome を開いてください。' }
+    }
+    Write-Host ''
+    Read-Host '  拡張機能のページが開いたら Enter を押してください' | Out-Null
+
     try { Set-Clipboard -Value $dir; Ok 'フォルダのパスをクリップボードにコピーしました' }
     catch { Warn "クリップボードにコピーできませんでした。フォルダは $dir です" }
 
     Write-Host ''
-    Write-Host '  これから Chrome で拡張機能のページ(chrome://extensions)を開きます。次の順に操作してください:' -ForegroundColor White
+    Write-Host '  拡張機能のページで、次の順に操作してください:' -ForegroundColor White
     Write-Host ''
     Write-Host '   1. 右上の「デベロッパーモード」をオンにする'
     Write-Host '   2. 左上に出る「パッケージ化されていない拡張機能を読み込む」を押す'
@@ -163,16 +185,6 @@
     Write-Host '      「フォルダーの選択」を押す'
     Write-Host "      (貼り付けるパス: $dir)" -ForegroundColor DarkGray
     Write-Host '   4. 一覧に「Muse Helper」が出れば完了です'
-    Write-Host ''
-    Read-Host '  準備ができたら Enter を押してください' | Out-Null
-
-    $opened = $false
-    if ($chrome) {
-      try { Start-Process -FilePath $chrome -ArgumentList 'chrome://extensions'; $opened = $true } catch {}
-    }
-    if (-not $opened) {
-      Warn 'Chrome を開けませんでした。Chrome のアドレスバーに chrome://extensions と入力して開いてください。'
-    }
 
     Write-Host ''
     Read-Host '  「Muse Helper」が一覧に出たら Enter を押してください(muse.ai を開きます)' | Out-Null
