@@ -21,7 +21,8 @@ MuseHelper.feature('summary', () => {
   const style = document.createElement('style');
   style.textContent = `
     #${ID} { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 2147483001;
-      width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box; padding: 14px 16px 16px;
+      /* 低い(横長の)ウィンドウでも画像とボタンが一度に見えるように、高さに合わせて幅を縮める(画像は 16:9) */
+      width: max(min(320px, calc(100vw - 32px)), min(760px, calc(100vw - 32px), calc((100vh - 200px) * 16 / 9 + 34px))); max-height: calc(100vh - 32px); overflow-y: auto; box-sizing: border-box; padding: 14px 16px 16px;
       font: 13px/1.5 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1); border-radius: 14px;
       box-shadow: 0 12px 40px rgba(0,0,0,.25); pointer-events: auto; }
     html.dark #${ID} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }

@@ -138,27 +138,38 @@ MuseHelper.feature('layout', () => {
   const assistStyle = document.createElement('style');
   assistStyle.textContent = `
     html[${ASSIST_ON}] [${SLOT}] { position: absolute !important; left: 0 !important; margin: 0 !important; max-width: none !important;
-      width: var(--muse-assist-w) !important; padding: 56px 8px 0 var(--muse-assist-pl) !important; justify-content: flex-start !important; }`;
+      width: var(--muse-assist-w) !important; padding: var(--muse-assist-pt, 56px) 8px 0 var(--muse-assist-pl) !important; justify-content: flex-start !important; }`;
   document.documentElement.appendChild(assistStyle);
   function placeAssistant() {
     const root = document.documentElement;
     const lead = document.querySelector('[data-testid="hatch-chat-leading-controls"]');
-    const head = lead && lead.parentElement;
-    const slot = head && [...head.children].find((k) => k !== lead && k.querySelector('[class*="min-h-[88px]"]'));
+    let head = lead && lead.parentElement;
+    let slot = head && [...head.children].find((k) => k !== lead && k.querySelector('[class*="min-h-[88px]"]'));
+    // 幅の広い画面では、Muse が会話の一覧を常に左に出し、「チャット」ボタンがなくなる。そのときは本文の領域の左上に置く
+    if (!slot && !lead) {
+      const box = document.querySelector('[class*="min-h-[88px]"]');
+      slot = box && box.parentElement;
+      head = slot && slot.parentElement;
+      if (!head) slot = null;
+    }
     let ok = false;
     if (assistantLeft && slot) {
       if (!slot.hasAttribute(SLOT)) slot.setAttribute(SLOT, '');
       // 左の余白に収まるときだけ(メッセージの列や入力欄に重なるなら中央のまま)
-      const lr = lead.getBoundingClientRect();
+      const hr = head.getBoundingClientRect();
+      const lr = lead ? lead.getBoundingClientRect() : null;
+      const left = lr ? lr.left : hr.left + 16;
       const input = M.composerInput && M.composerInput();
       const card = input && M.composerLayout(input).card;
       const colLeft = card ? card.getBoundingClientRect().left : Infinity;
-      ok = lr.width > 0 && lr.left + BOX_W + 8 <= colLeft + 4;
+      ok = (lr ? lr.width > 0 : hr.width > 0) && left + BOX_W + 8 <= colLeft + 4;
       if (ok) {
-        const pl = Math.round(lr.left - head.getBoundingClientRect().left);
+        const pl = Math.round(left - hr.left);
+        const pt = lead ? '56px' : '12px'; // 「チャット」ボタンがあればその下、なければ上の端から
         // 変わったときだけ書く(毎回書くとスタイルの再計算が起きる)
-        if (root.style.getPropertyValue('--muse-assist-pl') !== `${pl}px`) {
+        if (root.style.getPropertyValue('--muse-assist-pl') !== `${pl}px` || root.style.getPropertyValue('--muse-assist-pt') !== pt) {
           root.style.setProperty('--muse-assist-pl', `${pl}px`);
+          root.style.setProperty('--muse-assist-pt', pt);
           root.style.setProperty('--muse-assist-w', `${pl + BOX_W + 8}px`);
         }
       }

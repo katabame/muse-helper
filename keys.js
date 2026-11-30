@@ -50,6 +50,8 @@
   // 機能ごとのオン/オフ(上級者モード)でオフにした機能のショートカットは、キーを奪わず、一覧にも出さない
   const available = (id) => !M.SHORTCUT_NEEDS[id] || !!M[M.SHORTCUT_NEEDS[id]];
   const PALETTE = 'muse-helper-palette';
+  // Muse Helper のパネル(絞り込みの欄などに入力中でも、ショートカットで閉じたりほかのパネルを開いたりできるように)
+  const OWN = ['muse-helper-search', 'muse-helper-snippets', 'muse-helper-bookmarks', 'muse-helper-draftlist'].map((id) => `#${id}`).join(',');
 
   let closeHelp = null; // 表示中の一覧を閉じる(閉じる操作の見張りもやめる)
   function help() {
@@ -59,24 +61,29 @@
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'キーボードショートカット');
     const dark = document.documentElement.classList.contains('dark');
+    // 低い(横長の)ウィンドウでは2列に並べる。それでも入りきらなければ、中をスクロールする
+    const wide = innerHeight < 520 && innerWidth >= 720;
     box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483001;box-sizing:border-box;' +
-      'width:min(380px,calc(100vw - 32px));padding:14px 16px;border-radius:14px;font:13px/1.5 ' + M.FONT + ';pointer-events:auto;' +
+      'width:min(' + (wide ? 720 : 380) + 'px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow-y:auto;padding:14px 16px;border-radius:14px;font:13px/1.5 ' + M.FONT + ';pointer-events:auto;' +
       `box-shadow:0 8px 32px rgba(0,0,0,.25);background:${dark ? '#262624' : '#fff'};color:${dark ? '#f0efec' : '#1a1a19'};` +
       `border:1px solid ${dark ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.1)'};`;
     const h = document.createElement('div');
     h.textContent = 'キーボードショートカット';
     h.style.cssText = 'font-weight:600;margin-bottom:8px;';
     box.appendChild(h);
+    const rows = document.createElement('div');
+    if (wide) rows.style.cssText = 'columns:2;column-gap:24px;';
+    box.appendChild(rows);
     for (const s of M.SHORTCUTS.filter((x) => available(x.id))) {
       const r = document.createElement('div');
-      r.style.cssText = 'display:flex;gap:12px;padding:3px 0;';
+      r.style.cssText = 'display:flex;gap:12px;padding:3px 0;break-inside:avoid;';
       const k = document.createElement('kbd');
       k.textContent = M.ALT + M.keyLabel(codes[s.id]);
       k.style.cssText = 'flex:none;min-width:56px;font:12px/1.5 ui-monospace,monospace;opacity:.8;';
       const t = document.createElement('span');
       t.textContent = s.title;
       r.append(k, t);
-      box.appendChild(r);
+      rows.appendChild(r);
     }
     const foot = document.createElement('div');
     foot.textContent = 'Esc かどこかを押すと閉じます。設定画面の「Muse Helper」でオフにできます。';
@@ -138,7 +145,7 @@
     if ([...document.querySelectorAll('[role="dialog"]')].some((d) => d.id !== HELP && !(d.id === PALETTE && id === 'palette'))) return;
     const composer = M.composerInput();
     const editable = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
-    if (editable && t !== composer && !inPalette) return;
+    if (editable && t !== composer && !inPalette && !t.closest(OWN)) return;
     // 入力欄に文章があるときの Alt+↑↓ は、入力欄の中の移動(Mac の段落移動など)を優先する
     if (t === composer && t.value && /^Arrow/.test(e.code)) return;
     e.preventDefault();

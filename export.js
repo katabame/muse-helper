@@ -17,7 +17,7 @@ MuseHelper.feature('export', () => {
   const style = document.createElement('style');
   style.textContent = `
     #${ID} { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 2147483001;
-      width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px); display: flex; flex-direction: column; box-sizing: border-box;
+      width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow-y: auto; display: flex; flex-direction: column; box-sizing: border-box;
       padding: 14px 16px 16px; font: 13px/1.5 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1);
       border-radius: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.25); pointer-events: auto; }
     html.dark #${ID} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
@@ -38,7 +38,9 @@ MuseHelper.feature('export', () => {
     #${ID} .ex-btn.primary { color: #fff; background: #2a78d6; }
     #${ID} .ex-btn.primary:hover { background: #1f66bd; }
     #${ID} .ex-status { flex: 1; min-width: 12em; font-size: 12px; opacity: .75; }
-    #${ID} textarea { box-sizing: border-box; width: 100%; min-height: 220px; flex: 1; resize: vertical; margin-top: 4px; padding: 10px;
+    #${ID} textarea { box-sizing: border-box; width: 100%; flex: 1;
+      /* 低い(横長の)ウィンドウでも下のボタンが隠れないように、高さに合わせて縮める */
+      min-height: min(220px, max(80px, calc(100vh - 210px))); resize: vertical; margin-top: 4px; padding: 10px;
       font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; color: inherit; background: rgba(128,128,128,.08);
       border: 1px solid rgba(128,128,128,.25); border-radius: 10px; }`;
   document.documentElement.appendChild(style);
