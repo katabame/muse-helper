@@ -8,9 +8,11 @@
 #      - すでに Muse Helper が入っているフォルダなら上書きして更新する(新しい版にないファイルは消さない)
 #      - git で管理しているフォルダ(.git がある)には書き込まない(git pull で更新してもらう)
 #      - Muse Helper ではないファイルが入っているフォルダには書き込まない
-#   2. chrome://extensions をクリップボードに入れて Chrome を開き、アドレスバーに貼り付けてもらう
-#      (Chrome はコマンドラインで渡された chrome:// の URL を開かないため)。開いたらフォルダのパスに入れ替える
+#   2. 拡張機能のページ(chrome://extensions など)の URL をクリップボードに入れてブラウザを開き、アドレスバーに貼り付けてもらう
+#      (ブラウザはコマンドラインで渡された chrome:// などの URL を開かないため)。開いたらフォルダのパスに入れ替える
 #   3. 「パッケージ化されていない拡張機能を読み込む」までの手順を表示し、最後に muse.ai を開く
+#
+# 対応するブラウザ: Google Chrome・Microsoft Edge・Brave・Vivaldi・Opera(Chromium 系。見つかったものから選んでもらう)
 #
 # 管理者権限は使わず、書き込むのは選んだフォルダと一時フォルダだけです。
 # Windows PowerShell 5.1 でも動くように書いています(?? や三項演算子は使わない)。
@@ -26,13 +28,32 @@
   function Warn([string]$text) { Write-Host "  ！ $text" -ForegroundColor Yellow }
   function Fail([string]$text) { Write-Host ''; Write-Host "× $text" -ForegroundColor Red; Write-Host '' }
 
-  function Find-Chrome {
-    # ProgramFiles(x86) は 32bit 版の Windows にはない
-    $candidates = @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) |
-      Where-Object { $_ } | ForEach-Object { Join-Path $_ 'Google\Chrome\Application\chrome.exe' }
+  # 対応するブラウザ。Exe は App Paths(レジストリ)に登録される名前、
+  # Paths は Program Files / Program Files (x86) / AppData\Local からの場所(上から順に探す)。
+  # DevMode / Load は拡張機能のページ(日本語の表示)で押すところ
+  $Browsers = @(
+    @{ Name = 'Google Chrome'; Exe = 'chrome.exe'; Paths = @('Google\Chrome\Application\chrome.exe'); Url = 'chrome://extensions'
+       DevMode = '右上の「デベロッパー モード」をオンにする'; Load = '左上に出る「パッケージ化されていない拡張機能を読み込む」を押す' },
+    @{ Name = 'Microsoft Edge'; Exe = 'msedge.exe'; Paths = @('Microsoft\Edge\Application\msedge.exe'); Url = 'edge://extensions'
+       DevMode = '左側の「開発者モード」をオンにする(左側が見えないときは左上の ≡ から)'; Load = '上に出る「展開して読み込みます」を押す' },
+    @{ Name = 'Brave'; Exe = 'brave.exe'; Paths = @('BraveSoftware\Brave-Browser\Application\brave.exe'); Url = 'brave://extensions'
+       DevMode = '右上の「デベロッパー モード」をオンにする'; Load = '左上に出る「パッケージ化されていない拡張機能を読み込む」を押す' },
+    @{ Name = 'Vivaldi'; Exe = 'vivaldi.exe'; Paths = @('Vivaldi\Application\vivaldi.exe'); Url = 'vivaldi://extensions'
+       DevMode = '右上の「デベロッパー モード」をオンにする'; Load = '左上に出る「パッケージ化されていない拡張機能を読み込む」を押す' },
+    # Opera は既定で AppData\Local\Programs\Opera に入る。opera:// ではなく chrome://extensions で開ける
+    @{ Name = 'Opera'; Exe = 'opera.exe'; Paths = @('Programs\Opera\opera.exe', 'Programs\Opera\launcher.exe', 'Opera\opera.exe', 'Opera\launcher.exe'); Url = 'chrome://extensions'
+       DevMode = '右上の「開発者モード」をオンにする'; Load = '上に出る「パッケージ化されていない拡張機能を読み込む」を押す' }
+  )
+
+  function Find-Browser($b) {
+    $candidates = @()
     foreach ($key in @('HKCU:', 'HKLM:')) {
-      $p = Get-ItemProperty -Path "$key\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe" -ErrorAction SilentlyContinue
-      if ($p -and $p.'(default)') { $candidates = @($p.'(default)') + $candidates }
+      $p = Get-ItemProperty -Path "$key\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$($b.Exe)" -ErrorAction SilentlyContinue
+      if ($p -and $p.'(default)') { $candidates += $p.'(default)'.Trim('"') }
+    }
+    # ProgramFiles(x86) は 32bit 版の Windows にはない
+    foreach ($base in @($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA)) {
+      if ($base) { foreach ($rel in $b.Paths) { $candidates += Join-Path $base $rel } }
     }
     foreach ($c in $candidates) { if ($c -and (Test-Path -LiteralPath $c)) { return $c } }
     return $null
@@ -67,17 +88,38 @@
     # PowerShell 5.1 の既定では TLS 1.2 を使わないことがあるため
     [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
-    # ---------- Chrome ----------
-    Step 'Google Chrome を確認しています'
-    $chrome = Find-Chrome
-    if ($chrome) { Ok "見つかりました: $chrome" }
-    else {
-      Warn 'Google Chrome が見つかりませんでした。'
-      Warn 'Muse Helper は Chrome の拡張機能です。https://www.google.com/chrome/ から入れてから、もう一度実行してください。'
-      Warn '(Chrome を別の場所に入れている場合は、このまま続けられます)'
+    # ---------- ブラウザ ----------
+    Step 'ブラウザを確認しています'
+    $found = @()
+    foreach ($b in $Browsers) {
+      $path = Find-Browser $b
+      if ($path) { $found += @{ Name = $b.Name; Path = $path; Url = $b.Url; DevMode = $b.DevMode; Load = $b.Load } }
+    }
+    if ($found.Count -eq 0) {
+      Warn '対応するブラウザ(Google Chrome・Microsoft Edge・Brave・Vivaldi・Opera)が見つかりませんでした。'
+      Warn 'https://www.google.com/chrome/ などから入れてから、もう一度実行してください。'
+      Warn '(別の場所に入れている場合は、このまま続けられます。案内は Google Chrome の表示で出します)'
       $ans = Read-Host '  続けますか? [y/N]'
       if ($ans -notmatch '^[yY]') { return }
+      $browser = $Browsers[0].Clone()
+      $browser.Path = $null
+    } elseif ($found.Count -eq 1) {
+      $browser = $found[0]
+      Ok "$($browser.Name) に入れます"
+    } else {
+      Info 'どのブラウザに入れますか?'
+      for ($i = 0; $i -lt $found.Count; $i++) { Info "  $($i + 1). $($found[$i].Name)" }
+      while ($true) {
+        $answer = (Read-Host "  番号(Enter で 1. $($found[0].Name))").Trim()
+        if (-not $answer) { $answer = '1' }
+        $n = 0
+        if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $found.Count) { break }
+        Warn "1〜$($found.Count) の番号を入力してください。"
+      }
+      $browser = $found[$n - 1]
+      Ok "$($browser.Name) に入れます"
     }
+    $bn = $browser.Name
 
     # ---------- 最新版 ----------
     Step '最新版を確認しています'
@@ -89,7 +131,7 @@
 
     # ---------- フォルダ ----------
     Step 'インストールするフォルダを決めます'
-    Info 'Chrome はこのフォルダから直接読み込むため、インストール後もフォルダは削除・移動しないでください。'
+    Info "$bn はこのフォルダから直接読み込むため、インストール後もフォルダは削除・移動しないでください。"
     $docs = [Environment]::GetFolderPath('MyDocuments')
     if (-not $docs) { $docs = $HOME }
     $default = Join-Path $docs 'muse-helper'
@@ -129,7 +171,7 @@
       if (-not $m -or $m.name -ne 'Muse Helper' -or $m.version -ne $version) { throw 'zip の中身が Muse Helper の目的の版ではありませんでした。' }
 
       if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
-      # manifest.json は最後に書く(途中の状態で Chrome に新しい版と判断されないように)
+      # manifest.json は最後に書く(途中の状態でブラウザに新しい版と判断されないように)
       Get-ChildItem -LiteralPath $src -Force | Where-Object { $_.Name -ne 'manifest.json' } | ForEach-Object {
         Copy-Item -LiteralPath $_.FullName -Destination $dir -Recurse -Force
       }
@@ -143,32 +185,33 @@
     if ($state -eq 'update') {
       Step '仕上げ'
       Info "muse.ai のタブを表示すると、使用率バッジに「$tag に更新 — クリックで再読み込み」が出るので押してください。"
-      Info '出ないときは chrome://extensions で Muse Helper の再読み込みボタン(↻)を押し、muse.ai のタブを再読み込みします。'
+      Info "出ないときは $($browser.Url) で Muse Helper の再読み込みボタン(↻)を押し、muse.ai のタブを再読み込みします。"
       Write-Host ''
       Ok "Muse Helper を $tag に更新しました。"
       Write-Host ''
       return
     }
 
-    # ---------- Chrome に読み込む ----------
-    Step 'Chrome に読み込みます'
-    # Chrome はコマンドラインで渡された chrome:// の URL を開かない(空のウィンドウになる)ため、
-    # chrome://extensions をクリップボードに入れて、アドレスバーに貼り付けてもらう
+    # ---------- ブラウザに読み込む ----------
+    Step "$bn に読み込みます"
+    # ブラウザはコマンドラインで渡された chrome:// などの URL を開かない(空のウィンドウになる)ため、
+    # 拡張機能のページの URL をクリップボードに入れて、アドレスバーに貼り付けてもらう
+    $url = $browser.Url
     $clip = $true
-    try { Set-Clipboard -Value 'chrome://extensions' } catch { $clip = $false }
+    try { Set-Clipboard -Value $url } catch { $clip = $false }
 
     Write-Host ''
-    Write-Host '  まず、Chrome で拡張機能のページ(chrome://extensions)を開きます。' -ForegroundColor White
+    Write-Host "  まず、$bn で拡張機能のページ($url)を開きます。" -ForegroundColor White
     if ($clip) {
-      Write-Host '  chrome://extensions をクリップボードにコピーしました。Chrome のアドレスバーをクリックし、'
+      Write-Host "  $url をクリップボードにコピーしました。$bn のアドレスバーをクリックし、"
       Write-Host '  Ctrl+V で貼り付けて Enter を押してください。'
     } else {
-      Write-Host '  Chrome のアドレスバーに chrome://extensions と入力して Enter を押してください。'
+      Write-Host "  $bn のアドレスバーに $url と入力して Enter を押してください。"
     }
     Write-Host ''
-    if ($chrome) {
-      Read-Host '  Enter を押すと Chrome のウィンドウを開きます' | Out-Null
-      try { Start-Process -FilePath $chrome } catch { Warn 'Chrome を開けませんでした。自分で Chrome を開いてください。' }
+    if ($browser.Path) {
+      Read-Host "  Enter を押すと $bn のウィンドウを開きます" | Out-Null
+      try { Start-Process -FilePath $browser.Path } catch { Warn "$bn を開けませんでした。自分で $bn を開いてください。" }
     }
     Write-Host ''
     Read-Host '  拡張機能のページが開いたら Enter を押してください' | Out-Null
@@ -179,8 +222,8 @@
     Write-Host ''
     Write-Host '  拡張機能のページで、次の順に操作してください:' -ForegroundColor White
     Write-Host ''
-    Write-Host '   1. 右上の「デベロッパーモード」をオンにする'
-    Write-Host '   2. 左上に出る「パッケージ化されていない拡張機能を読み込む」を押す'
+    Write-Host "   1. $($browser.DevMode)"
+    Write-Host "   2. $($browser.Load)"
     Write-Host '   3. フォルダを選ぶ画面で、下の「フォルダー:」の欄をクリックし、Ctrl+V で貼り付けて'
     Write-Host '      「フォルダーの選択」を押す'
     Write-Host "      (貼り付けるパス: $dir)" -ForegroundColor DarkGray
@@ -188,10 +231,10 @@
 
     Write-Host ''
     Read-Host '  「Muse Helper」が一覧に出たら Enter を押してください(muse.ai を開きます)' | Out-Null
-    if ($chrome) {
-      try { Start-Process -FilePath $chrome -ArgumentList 'https://muse.ai/' } catch {}
+    if ($browser.Path) {
+      try { Start-Process -FilePath $browser.Path -ArgumentList 'https://muse.ai/' } catch {}
     } else {
-      Info 'Chrome で https://muse.ai/ を開いてください。'
+      Info "$bn で https://muse.ai/ を開いてください。"
     }
 
     Write-Host ''
