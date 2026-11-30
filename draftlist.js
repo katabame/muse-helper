@@ -87,6 +87,7 @@ MuseHelper.feature('draftlist', () => {
     tools.appendChild(q);
     p.append(head, tools, el('div', 'dl-body'));
     document.body.appendChild(p);
+    M.avoidBadge(p);
     render();
     q.focus();
   }

@@ -629,6 +629,7 @@ MuseHelper.feature('bookmarks', () => {
     tools.append(q, so);
     p.append(head, tools, el('div', 'bm-body'));
     document.body.appendChild(p);
+    M.avoidBadge(p);
     render();
     close.focus();
   }

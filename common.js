@@ -272,6 +272,16 @@ globalThis.MuseHelper = (() => {
     el.__museFlash = setTimeout(() => el.classList.remove('muse-helper-flash'), 1600);
   }
   // 文字をクリップボードへ(使えなければ execCommand で)。コピーできたら true
+  // 右上に出すパネル(ブックマーク・下書きの一覧)が使用率バッジと重なるときは、バッジの下にずらす(バッジは一番上に出るため)
+  function avoidBadge(panel) {
+    const b = document.getElementById('muse-usage-badge');
+    if (!panel || !b || !b.getClientRects().length) return;
+    const br = b.getBoundingClientRect(), pr = panel.getBoundingClientRect();
+    if (!(br.left < pr.right && br.right > pr.left && br.bottom > pr.top && br.top < pr.top + 40)) return;
+    const top = Math.round(br.bottom + 8);
+    panel.style.top = `${top}px`;
+    panel.style.maxHeight = `min(70vh, 640px, calc(100vh - ${top + 16}px))`;
+  }
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
     const ta = document.createElement('textarea');
@@ -597,7 +607,7 @@ globalThis.MuseHelper = (() => {
     HOUR, DAY, WEEK,
     resetDate, forecast, severity, when, projText,
     composerInput, composerLayout, charCount,
-    PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, requestMarkdown, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
+    PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
     FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, threadRowName, threadDisplayName, isThreadPath, everyTick,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)
     fmt12: () => document.documentElement.getAttribute('data-muse-ts-format') === '12',
