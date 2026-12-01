@@ -515,6 +515,8 @@ globalThis.MuseHelper = (() => {
     BOOKMARKS_KEY: 'museBookmarks', // { [メッセージID]: { path, title, text, at, user, savedAt } }
     SHORTCUTS_KEY: 'museShortcuts', // false ならキーボードショートカットを使わない(既定は使う)
     RESET_NOTIFY_KEY: 'museNotifyReset', // false ならリセットの通知を出さない(既定は通知)
+    SUMMARY_PROMPT_KEY: 'museSummaryPrompt', // false なら、リセットのあとに先週の週次サマリーを勧めない(既定は勧める)
+    SUMMARY_PROMPTED_KEY: 'museSummaryPrompted', // 先週のサマリーを勧めて閉じた週の区切り(リセット日時。同じ週に繰り返さない)
     REPLY_NOTIFY_KEY: 'museNotifyReply', // false なら返信の通知を出さない(既定は通知)
     REPLY_PREVIEW_KEY: 'museNotifyReplyPreview', // true なら返信の通知に本文の冒頭を出す(既定は出さない)
     SNIPPETS_KEY: 'museSnippets', // [{ id, title, text }] 定型文

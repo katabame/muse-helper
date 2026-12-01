@@ -36,6 +36,7 @@
     [MuseHelper.NOTIFY_KEY]: true,
     [MuseHelper.SHORTCUTS_KEY]: true,
     [MuseHelper.RESET_NOTIFY_KEY]: true,
+    [MuseHelper.SUMMARY_PROMPT_KEY]: true,
     [MuseHelper.REPLY_NOTIFY_KEY]: true,
     [MuseHelper.REPLY_PREVIEW_KEY]: false,
     [MuseHelper.COLLAPSE_KEY]: false,
@@ -683,6 +684,13 @@
     sum.appendChild(actionRow('muse-helper-summary-row', 'button', '週次サマリーを画像で作る',
       '今週の使用率と利用の記録を1枚の画像にします。保存したり、コピーして X などに貼ったりできます',
       () => { if (MuseHelper.summary) MuseHelper.summary.open(); }));
+    sum.appendChild(divider());
+    sum.appendChild(actionRow('muse-helper-summary-prev-row', 'button', '先週のサマリーを画像で作る',
+      '直前のリセットまでの1週間を画像にします',
+      () => { if (MuseHelper.summary) MuseHelper.summary.open({ prev: true }); }));
+    sum.appendChild(divider());
+    sum.appendChild(prefSwitch(MuseHelper.SUMMARY_PROMPT_KEY, 'リセットのあとに先週のサマリーを勧める',
+      '週の使用率がリセットされたあと muse.ai を開くと、右下に「先週のサマリーを画像にしませんか?」と表示します(週に1回)'));
     wrap.appendChild(sum);
     // 会話の書き出し(export.js)。設定画面の裏で開いている会話が対象
     const ex = el('div', 'muse-helper-export-open bg-fill-secondary-elevated rounded-16 p-1.5 mt-2');
@@ -842,7 +850,7 @@
 
   // ---------- バックアップ ----------
   // muse で始まるキーをまとめて JSON に。アップデート確認の結果と通知済みの記録は含めない
-  const BACKUP_SKIP = [MuseHelper.UPDATE_KEY, MuseHelper.NOTIFIED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.WHATS_NEW_KEY, MuseHelper.UPDATER_KEY];
+  const BACKUP_SKIP = [MuseHelper.UPDATE_KEY, MuseHelper.NOTIFIED_KEY, MuseHelper.SUMMARY_PROMPTED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.WHATS_NEW_KEY, MuseHelper.UPDATER_KEY];
   const backupKey = (k) => /^muse/.test(k) && !BACKUP_SKIP.includes(k);
 
   function buildBackupSection() {

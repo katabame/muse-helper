@@ -146,6 +146,7 @@ MuseHelper.feature('palette', () => {
       { id: 'nextChat', sc: 'nextChat', title: 'サイドバーの1つ下の会話へ', kw: 'した つぎ かいわ きりかえ', ok: () => !!M.chatNav, run: () => M.chatNav.next() },
       { id: 'export', title: 'この会話を Markdown で書き出す', kw: 'かきだし えくすぽーと ほぞん まーくだうん export markdown', ok: () => !!M.exporter && M.exporter.available(), run: () => M.exporter.open() },
       { id: 'summary', title: '週次サマリーを画像で作る', kw: 'しゅうじ さまりー がぞう まとめ いっしゅうかん summary', ok: () => !!M.summary, run: () => M.summary.open() },
+      { id: 'summary-prev', title: '先週のサマリーを画像で作る', kw: 'せんしゅう しゅうじ さまりー がぞう まとめ りせっと summary last week', ok: () => !!M.summary, run: () => M.summary.open({ prev: true }) },
       { id: 'badge', title: '使用率バッジの縮小表示を切り替える', kw: 'しようりつ ばっじ しゅくしょう ちいさく usage badge', ok: () => true, run: toggleBadge },
       { id: 'bookmarks', sc: 'bookmarks', title: 'ブックマークの一覧を開く', kw: 'ぶっくまーく いちらん', ok: () => !!M.bookmarks, run: () => M.bookmarks.open() },
       { id: 'drafts', sc: 'drafts', title: '下書きの一覧を開く', kw: 'したがき いちらん', ok: () => !!M.draftList, run: () => M.draftList.open() },

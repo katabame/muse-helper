@@ -295,7 +295,7 @@ chrome.notifications.onClicked.addListener(async (id) => {
 // ---------- リセットの通知 ----------
 // 使用率のデータに正確なリセット日時(resetAt)があれば、その時刻にアラームを仕掛けて通知する
 // (muse.ai のタブを閉じていても届く)。
-const { USAGE_KEY, RESET_NOTIFY_KEY } = MuseHelper;
+const { USAGE_KEY, RESET_NOTIFY_KEY, SUMMARY_PROMPT_KEY } = MuseHelper;
 const RESET_ALARM = 'museReset:'; // 後ろにリセット日時(ms)を付ける(通知時に、その後に取り直した次週の日時と混ざらないように)
 
 async function scheduleReset() {
@@ -312,10 +312,11 @@ async function scheduleReset() {
 
 async function onReset(resetAt) {
   if (!Number.isFinite(resetAt)) return;
-  const v = await chrome.storage.local.get('museTsFormat');
+  const v = await chrome.storage.local.get(['museTsFormat', SUMMARY_PROMPT_KEY]);
   const t = MuseHelper.when(resetAt, v.museTsFormat === '12', true);
   notify({ id: `reset:${resetAt}`, pref: RESET_NOTIFY_KEY, title: 'Muse の使用率がリセットされました',
-    message: `${t} に週の使用量がリセットされました。` });
+    message: `${t} に週の使用量がリセットされました。` +
+      (v[SUMMARY_PROMPT_KEY] === false ? '' : 'muse.ai を開くと、先週のサマリーを画像にできます。') });
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {

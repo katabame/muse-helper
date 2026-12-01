@@ -1,6 +1,8 @@
 // 週次サマリーの画像(isolated world)。今週の使用率と利用の記録を 1200×675 の画像(PNG)に描き、保存・コピーできるようにする。
 // - 開き方: 設定画面の「利用の記録」→「週次サマリーを画像で作る」/ コマンドパレットの「週次サマリーを画像で作る」
 // - 週は使用率のリセットで区切る(リセット日時が分からなければ、今日までの7日間)
+// - 先週: open({ prev: true }) で、直前のリセットまでの1週間を描く(コマンドパレット・設定画面から。
+//   リセットのあと muse.ai を開いたときに、右下のお知らせで勧める(週に1回。設定でオフにできる))
 // - 中身: 使用率と週の推移(目安の線つき)・送ったメッセージ / 届いた返信 / 送った文字数 / ブックマークの数(先週との差)・
 //   日ごとのメッセージ数(自分 / 相手)・よく送る時間帯。メッセージの本文や会話の名前は入れない(人に見せても困らないように)
 // - 色: 自分 = 紫、相手 = オレンジ、使用率 = 青(明るい表示・暗い表示それぞれで、色覚の違いでも見分けられることを確かめた組み合わせ)。
@@ -45,21 +47,27 @@ MuseHelper.feature('summary', () => {
   document.documentElement.appendChild(style);
 
   // ---------- データ ----------
-  const load = () => new Promise((resolve) => {
+  const load = (extra = []) => new Promise((resolve) => {
     try {
-      chrome.storage.local.get([M.USAGE_KEY, M.HISTORY_KEY, M.ACTIVITY_KEY, M.BOOKMARKS_KEY], (v) => resolve(v || {}));
+      chrome.storage.local.get([M.USAGE_KEY, M.HISTORY_KEY, M.ACTIVITY_KEY, M.BOOKMARKS_KEY, ...extra], (v) => resolve(v || {}));
     } catch (e) { resolve({}); }
   });
 
-  function compute(v, now) {
+  // prev: 直前のリセットまでの1週間(先週)。リセット日時が分からなければ、今週と同じ扱いにする(戻り値の prev が false)
+  function compute(v, now, wantPrev) {
     const state = v[M.USAGE_KEY] || null;
     const history = Array.isArray(v[M.HISTORY_KEY]) ? v[M.HISTORY_KEY] : [];
     const days = (v[M.ACTIVITY_KEY] && v[M.ACTIVITY_KEY].days) || {};
     const marks = v[M.BOOKMARKS_KEY] || {};
     const f = state ? M.forecast(state, history, now) : null;
     // 週の区切り: リセット日時から。分からなければ今日までの7日間
-    let start, end, byReset = false;
-    if (f && !f.resetPassed) { start = f.weekStart; end = f.resetAt; byReset = true; } else {
+    let start, end, byReset = false, isPrev = false;
+    // 直前のリセット: 今の値がリセット前のもの(リセット後にまだ取り直していない)ならそのリセット、そうでなければ今週の始まり
+    const lastReset = f ? (f.resetPassed ? f.resetAt : f.weekStart) : null;
+    if (wantPrev && lastReset && lastReset <= now) {
+      end = lastReset; start = end - WEEK; byReset = true; isPrev = true;
+      now = end - 1; // 先週の終わりの時点として描く(未来の日・「リセットまで」を出さない)
+    } else if (f && !f.resetPassed) { start = f.weekStart; end = f.resetAt; byReset = true; } else {
       const t = new Date(now); t.setHours(0, 0, 0, 0);
       start = t.getTime() - 6 * DAY; end = start + WEEK;
     }
@@ -75,10 +83,12 @@ MuseHelper.feature('summary', () => {
     // 使用率の推移: 今週の記録(最後に値が下がった後だけ)と、今の値
     let pts = history.filter((s) => s && Number.isFinite(s.used) && s.at >= start && s.at <= now).sort((a, b) => a.at - b.at);
     for (let i = pts.length - 1; i > 0; i--) if (pts[i].used < pts[i - 1].used) { pts = pts.slice(i); break; }
-    if (state && Number.isFinite(state.used) && state.at >= start && (!pts.length || state.at > pts[pts.length - 1].at)) pts.push({ used: state.used, at: state.at });
+    if (state && Number.isFinite(state.used) && state.at >= start && state.at <= now && (!pts.length || state.at > pts[pts.length - 1].at)) pts.push({ used: state.used, at: state.at });
     return {
-      now, start, end, byReset, week, f,
-      used: state && Number.isFinite(state.used) && (!f || !f.resetPassed) ? state.used : null,
+      now, start, end, byReset, week, prev: isPrev, f: isPrev ? null : f,
+      // 先週は、その週の最後に取得した値
+      used: isPrev ? (pts.length ? pts[pts.length - 1].used : null)
+        : state && Number.isFinite(state.used) && (!f || !f.resetPassed) ? state.used : null,
       sent: sum(week, 'sent'), recv: sum(week, 'recv'), sentChars: sum(week, 'sentChars'), recvChars: sum(week, 'recvChars'),
       prevSent: sum(prev, 'sent'), prevRecv: sum(prev, 'recv'), prevSentChars: sum(prev, 'sentChars'),
       bookmarks: bm(start, Math.min(now, end) + 1), prevBookmarks: bm(start - WEEK, start),
@@ -184,7 +194,7 @@ MuseHelper.feature('summary', () => {
     // 使用率(左上)
     const ux = 48, uy = 108, uw = 520, uh = 262;
     card(ctx, c, ux, uy, uw, uh);
-    text(ctx, '今週の使用率', ux + 28, uy + 40, 16, c.sub);
+    text(ctx, s.prev ? '先週の使用率' : '今週の使用率', ux + 28, uy + 40, 16, c.sub);
     if (s.used != null) {
       const wv = text(ctx, `${Math.round(s.used)}%`, ux + 28, uy + 104, 64, c.ink, { weight: 700 });
       const f = s.f;
@@ -254,7 +264,7 @@ MuseHelper.feature('summary', () => {
       card(ctx, c, x, y, tw, th);
       text(ctx, label, x + 24, y + 36, 15, c.sub);
       const vw = text(ctx, value, x + 24, y + 88, 40, c.ink, { weight: 700 });
-      if (d) text(ctx, `先週より ${d}`, x + 24 + vw + 12, y + 86, 14, c.muted);
+      if (d) text(ctx, `${s.prev ? '前の週' : '先週'}より ${d}`, x + 24 + vw + 12, y + 86, 14, c.muted);
     });
 
     // 日ごとのメッセージ(左下)
@@ -356,16 +366,19 @@ MuseHelper.feature('summary', () => {
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'none';
   }
 
-  async function open() {
+  async function open(opts) {
     if (!M.alive()) return;
+    const prev = !!(opts && opts.prev);
     close();
+    closePrompt();
     const p = M.el('div');
     p.id = ID;
     p.lang = 'ja';
     p.setAttribute('role', 'dialog');
     p.setAttribute('aria-label', '週次サマリー');
     const head = M.el('div', 'sm-head');
-    head.appendChild(M.el('span', '', '週次サマリー'));
+    const title = M.el('span', '', prev ? '週次サマリー(先週)' : '週次サマリー');
+    head.appendChild(title);
     const x = M.el('button', 'sm-close');
     x.type = 'button';
     x.setAttribute('aria-label', '閉じる');
@@ -402,7 +415,8 @@ MuseHelper.feature('summary', () => {
     });
 
     const now = Date.now();
-    const s = compute(await load(), now);
+    const s = compute(await load(), now, prev);
+    if (prev && !s.prev) title.textContent = '週次サマリー(リセット日時が分からないため、直近7日)';
     await document.fonts.ready.catch(() => {});
     const cv = draw(s, document.documentElement.classList.contains('dark'));
     blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
@@ -412,7 +426,7 @@ MuseHelper.feature('summary', () => {
     img.alt = `週次サマリー: 使用率 ${s.used != null ? Math.round(s.used) + '%' : '不明'}、送ったメッセージ ${s.sent}件、届いた返信 ${s.recv}件、送った文字数 ${s.sentChars}文字、ブックマーク ${s.bookmarks}件` +
       (Math.max(...s.hours) > 0 ? `、よく送る時間帯は ${s.hours.indexOf(Math.max(...s.hours))}時台` : '');
     status.textContent = '';
-    const file = `muse-summary-${M.dayKey(now)}.png`;
+    const file = `muse-summary-${M.dayKey(s.prev ? s.now : now)}.png`;
     save.addEventListener('click', () => {
       const a = document.createElement('a');
       a.href = url;
@@ -435,7 +449,7 @@ MuseHelper.feature('summary', () => {
       const parts = [];
       if (s.used != null) parts.push(`使用率 ${Math.round(s.used)}%`);
       parts.push(`送ったメッセージ ${num(s.sent)}件`);
-      const msg = `今週の Muse の利用状況(${parts.join('・')})\n\nMuse Helper で作成\nhttps://github.com/katabame/muse-helper`;
+      const msg = `${s.prev ? '先週' : '今週'}の Muse の利用状況(${parts.join('・')})\n\nMuse Helper で作成\nhttps://github.com/katabame/muse-helper`;
       window.open(`https://x.com/intent/post?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
       const paste = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘V' : 'Ctrl+V';
       status.textContent = copied
@@ -444,6 +458,91 @@ MuseHelper.feature('summary', () => {
     });
     copy.focus({ preventScroll: true });
   }
+
+  // ---------- リセットのあとに先週のサマリーを勧める ----------
+  // 週の使用率がリセットされたあと muse.ai を開いたら、右下に小さなお知らせを出す。
+  // 「作る」「閉じる」のどちらかを押したら、その週はもう出さない(museSummaryPrompted にリセット日時を残す)。
+  // 先週の記録(メッセージの数か使用率)がないとき、リセットから1週間以上たったときは出さない
+  const PROMPT_ID = 'muse-helper-summary-prompt';
+  const promptStyle = document.createElement('style');
+  promptStyle.textContent = `
+    #${PROMPT_ID} { position: fixed; right: 24px; bottom: 96px; z-index: 2147482990; width: min(340px, calc(100vw - 32px)); box-sizing: border-box;
+      padding: 14px 16px; font: 13px/1.5 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1);
+      border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.22); pointer-events: auto; }
+    html.dark #${PROMPT_ID} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
+    /* 設定画面など Muse のダイアログが開いている間は隠す(閉じるとまた出る) */
+    html:has([role="dialog"][data-state="open"]) #${PROMPT_ID} { display: none; }
+    #${PROMPT_ID} .sp-title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+    #${PROMPT_ID} .sp-sub { opacity: .75; font-size: 12px; }
+    #${PROMPT_ID} .sp-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+    #${PROMPT_ID} button { all: unset; box-sizing: border-box; cursor: pointer; }
+    #${PROMPT_ID} button:focus-visible { outline: 2px solid #2a78d6; outline-offset: 2px; }
+    #${PROMPT_ID} .sp-btn { padding: 5px 12px; border-radius: 8px; font-weight: 600; background: rgba(128,128,128,.16); }
+    #${PROMPT_ID} .sp-btn:hover { background: rgba(128,128,128,.26); }
+    #${PROMPT_ID} .sp-btn.primary { color: #fff; background: #6a4ce2; }
+    #${PROMPT_ID} .sp-btn.primary:hover { background: #5b3fd0; }
+    #${PROMPT_ID} .sp-never { margin-left: auto; font-size: 11px; opacity: .6; text-decoration: underline; }
+    #${PROMPT_ID} .sp-never:hover { opacity: .9; }`;
+  document.documentElement.appendChild(promptStyle);
+
+  const promptEl = () => document.getElementById(PROMPT_ID);
+  function closePrompt() { const e = promptEl(); if (e) e.remove(); }
+  // 半日以内のずれは同じリセットとみなす(リセット日時が表示の文字から推定したものだと、取り直すたびに少しずれることがあるため)
+  const HALF_DAY = DAY / 2;
+  let prompting = false;
+
+  async function maybePrompt() {
+    if (prompting || !M.alive() || promptEl() || panel()) return;
+    prompting = true;
+    try {
+      const v = await load([M.SUMMARY_PROMPT_KEY, M.SUMMARY_PROMPTED_KEY]);
+      if (v[M.SUMMARY_PROMPT_KEY] === false) return;
+      const now = Date.now();
+      const s = compute(v, now, true);
+      if (!s.prev || now - s.end > WEEK) return;
+      if ((Number(v[M.SUMMARY_PROMPTED_KEY]) || 0) > s.end - HALF_DAY) return;
+      if (!s.sent && !s.recv && !s.pts.length) return;
+      if (promptEl() || panel()) return;
+      const done = () => { try { chrome.storage.local.set({ [M.SUMMARY_PROMPTED_KEY]: s.end }); } catch (e) {} closePrompt(); };
+      const p = M.el('div');
+      p.id = PROMPT_ID;
+      p.lang = 'ja';
+      p.setAttribute('role', 'dialog');
+      p.setAttribute('aria-label', '先週のサマリー');
+      p.appendChild(M.el('div', 'sp-title', '先週のサマリーを画像にしませんか?'));
+      p.appendChild(M.el('div', 'sp-sub',
+        `${fmtDate(s.end)} に週の使用率がリセットされました。先週の使用率と利用の記録を1枚の画像にできます(あとからコマンドパレットの「先週のサマリー」でも作れます)。`));
+      const bar = M.el('div', 'sp-bar');
+      const make = M.el('button', 'sp-btn primary', '作る');
+      make.type = 'button';
+      make.addEventListener('click', () => { done(); open({ prev: true }); });
+      const later = M.el('button', 'sp-btn', '閉じる');
+      later.type = 'button';
+      later.addEventListener('click', done);
+      const never = M.el('button', 'sp-never', '今後は表示しない');
+      never.type = 'button';
+      never.title = '設定画面の「利用の記録」でもう一度オンにできます';
+      never.addEventListener('click', () => { try { chrome.storage.local.set({ [M.SUMMARY_PROMPT_KEY]: false }); } catch (e) {} done(); });
+      bar.append(make, later, never);
+      p.appendChild(bar);
+      // 設定画面(Radix のダイアログ)の上に出ていても、押したときに設定画面が閉じないように
+      p.addEventListener('pointerdown', (e) => e.stopPropagation());
+      document.body.appendChild(p);
+    } finally {
+      prompting = false;
+    }
+  }
+
+  // ページを開いたとき(使い方ガイドや更新後の変更点と重ならないよう少し待つ)と、使用率を取り直したとき(リセット後の値が届いたとき)
+  setTimeout(maybePrompt, 4000);
+  try {
+    chrome.storage.onChanged.addListener((changes, area) => {
+      if (area === 'local' && (changes[M.USAGE_KEY] || changes[M.SUMMARY_PROMPT_KEY])) {
+        if (changes[M.SUMMARY_PROMPT_KEY] && changes[M.SUMMARY_PROMPT_KEY].newValue === false) closePrompt();
+        else maybePrompt();
+      }
+    });
+  } catch (e) {}
 
   M.summary = { open, close };
 });
