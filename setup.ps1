@@ -61,8 +61,8 @@
        DevMode = $ChromeDevMode; Load = $ChromeLoad },
     @{ Name = 'Vivaldi'; Exe = 'vivaldi.exe'; Paths = @('Vivaldi\Application\vivaldi.exe'); Url = 'vivaldi://extensions'
        DevMode = $ChromeDevMode; Load = $ChromeLoad },
-    # Opera は既定で AppData\Local\Programs\Opera に入る。opera:// ではなく chrome://extensions で開ける
-    @{ Name = 'Opera'; Exe = 'opera.exe'; Paths = @('Programs\Opera\opera.exe', 'Programs\Opera\launcher.exe', 'Opera\opera.exe', 'Opera\launcher.exe'); Url = 'chrome://extensions'
+    # Opera は既定で AppData\Local\Programs\Opera に入る
+    @{ Name = 'Opera'; Exe = 'opera.exe'; Paths = @('Programs\Opera\opera.exe', 'Programs\Opera\launcher.exe', 'Opera\opera.exe', 'Opera\launcher.exe'); Url = 'opera://extensions'
        DevMode = '右上の「開発者モード」をオンにする'; Load = '上に出る「パッケージ化されていない拡張機能を読み込む」を押す' }
   )
 
