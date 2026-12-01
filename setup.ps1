@@ -16,36 +16,58 @@
 #
 # 管理者権限は使わず、書き込むのは選んだフォルダと一時フォルダだけです。
 # Windows PowerShell 5.1 でも動くように書いています(?? や三項演算子は使わない)。
+# irm | iex で読み込むと、exit で利用者の PowerShell ごと閉じてしまうため、全体を & { } で包み、途中でやめるときは return する。
 
 & {
   $ErrorActionPreference = 'Stop'
   $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest / Expand-Archive の進捗表示は 5.1 だと非常に遅くなるため
   $Repo = 'katabame/muse-helper'
+  $Headers = @{ 'User-Agent' = 'muse-helper-setup' }
 
-  function Step([string]$text) { Write-Host ''; Write-Host "■ $text" -ForegroundColor Cyan }
-  function Info([string]$text) { Write-Host "  $text" }
-  function Ok([string]$text) { Write-Host "  ○ $text" -ForegroundColor Green }
-  function Warn([string]$text) { Write-Host "  ！ $text" -ForegroundColor Yellow }
-  function Fail([string]$text) { Write-Host ''; Write-Host "× $text" -ForegroundColor Red; Write-Host '' }
+  # ---------- 表示 ----------
+  function Write-Step([string]$text) { Write-Host ''; Write-Host "■ $text" -ForegroundColor Cyan }
+  function Write-Info([string]$text) { Write-Host "  $text" }
+  function Write-Ok([string]$text) { Write-Host "  ○ $text" -ForegroundColor Green }
+  function Write-Warn([string]$text) { Write-Host "  ！ $text" -ForegroundColor Yellow }
+  function Write-Fail([string]$text) { Write-Host ''; Write-Host "× $text" -ForegroundColor Red; Write-Host '' }
 
+  # [y/N] / [Y/n] で聞く。Enter だけなら $default
+  function Read-YesNo([string]$prompt, [bool]$default) {
+    $hint = '[y/N]'
+    if ($default) { $hint = '[Y/n]' }
+    $ans = Read-Host "  $prompt $hint"
+    if ($ans -match '^[yY]') { return $true }
+    if ($ans -match '^[nN]') { return $false }
+    return $default
+  }
+
+  # クリップボードに入れる。入れられたら $true
+  function Set-ClipboardSafe([string]$text) {
+    try { Set-Clipboard -Value $text; return $true } catch { return $false }
+  }
+
+  # ---------- ブラウザ ----------
   # 対応するブラウザ。Exe は App Paths(レジストリ)に登録される名前、
   # Paths は Program Files / Program Files (x86) / AppData\Local からの場所(上から順に探す)。
   # DevMode / Load は拡張機能のページ(日本語の表示)で押すところ
+  $ChromeDevMode = '右上の「デベロッパー モード」をオンにする'
+  $ChromeLoad = '左上に出る「パッケージ化されていない拡張機能を読み込む」を押す'
   $Browsers = @(
     @{ Name = 'Google Chrome'; Exe = 'chrome.exe'; Paths = @('Google\Chrome\Application\chrome.exe'); Url = 'chrome://extensions'
-       DevMode = '右上の「デベロッパー モード」をオンにする'; Load = '左上に出る「パッケージ化されていない拡張機能を読み込む」を押す' },
+       DevMode = $ChromeDevMode; Load = $ChromeLoad },
     @{ Name = 'Microsoft Edge'; Exe = 'msedge.exe'; Paths = @('Microsoft\Edge\Application\msedge.exe'); Url = 'edge://extensions'
        DevMode = '左側の「開発者モード」をオンにする(左側が見えないときは左上の ≡ から)'; Load = '上に出る「展開して読み込みます」を押す' },
     @{ Name = 'Brave'; Exe = 'brave.exe'; Paths = @('BraveSoftware\Brave-Browser\Application\brave.exe'); Url = 'brave://extensions'
-       DevMode = '右上の「デベロッパー モード」をオンにする'; Load = '左上に出る「パッケージ化されていない拡張機能を読み込む」を押す' },
+       DevMode = $ChromeDevMode; Load = $ChromeLoad },
     @{ Name = 'Vivaldi'; Exe = 'vivaldi.exe'; Paths = @('Vivaldi\Application\vivaldi.exe'); Url = 'vivaldi://extensions'
-       DevMode = '右上の「デベロッパー モード」をオンにする'; Load = '左上に出る「パッケージ化されていない拡張機能を読み込む」を押す' },
+       DevMode = $ChromeDevMode; Load = $ChromeLoad },
     # Opera は既定で AppData\Local\Programs\Opera に入る。opera:// ではなく chrome://extensions で開ける
     @{ Name = 'Opera'; Exe = 'opera.exe'; Paths = @('Programs\Opera\opera.exe', 'Programs\Opera\launcher.exe', 'Opera\opera.exe', 'Opera\launcher.exe'); Url = 'chrome://extensions'
        DevMode = '右上の「開発者モード」をオンにする'; Load = '上に出る「パッケージ化されていない拡張機能を読み込む」を押す' }
   )
 
-  function Find-Browser($b) {
+  # ブラウザの exe の場所。見つからなければ $null
+  function Find-BrowserPath($b) {
     $candidates = @()
     foreach ($key in @('HKCU:', 'HKLM:')) {
       $p = Get-ItemProperty -Path "$key\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\$($b.Exe)" -ErrorAction SilentlyContinue
@@ -59,116 +81,110 @@
     return $null
   }
 
+  # 入れるブラウザを決める(Path は exe の場所。見つからないまま続けるときは $null)。やめるときは $null を返す
+  function Select-Browser {
+    Write-Step 'ブラウザを確認しています'
+    $found = @()
+    foreach ($b in $Browsers) {
+      $path = Find-BrowserPath $b
+      if ($path) { $c = $b.Clone(); $c.Path = $path; $found += $c }
+    }
+    if ($found.Count -eq 0) {
+      Write-Warn '対応するブラウザ(Google Chrome・Microsoft Edge・Brave・Vivaldi・Opera)が見つかりませんでした。'
+      Write-Warn 'https://www.google.com/chrome/ などから入れてから、もう一度実行してください。'
+      Write-Warn '(別の場所に入れている場合は、このまま続けられます。案内は Google Chrome の表示で出します)'
+      if (-not (Read-YesNo '続けますか?' $false)) { return $null }
+      $c = $Browsers[0].Clone(); $c.Path = $null
+      return $c
+    }
+    $pick = $found[0]
+    if ($found.Count -gt 1) {
+      Write-Info 'どのブラウザに入れますか?'
+      for ($i = 0; $i -lt $found.Count; $i++) { Write-Info "  $($i + 1). $($found[$i].Name)" }
+      while ($true) {
+        $answer = (Read-Host "  番号(Enter で 1. $($found[0].Name))").Trim()
+        if (-not $answer) { $answer = '1' }
+        $n = 0
+        if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $found.Count) { break }
+        Write-Warn "1〜$($found.Count) の番号を入力してください。"
+      }
+      $pick = $found[$n - 1]
+    }
+    Write-Ok "$($pick.Name) に入れます"
+    return $pick
+  }
+
+  # ---------- 最新版 ----------
+  function Get-LatestTag {
+    Write-Step '最新版を確認しています'
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $Headers
+    $tag = [string]$release.tag_name
+    if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "最新版の番号を読み取れませんでした($tag)。" }
+    Write-Ok "最新版は $tag です"
+    return $tag
+  }
+
+  # ---------- フォルダ ----------
   function Read-Manifest([string]$dir) {
     $m = Join-Path $dir 'manifest.json'
     if (-not (Test-Path -LiteralPath $m)) { return $null }
     try { return (Get-Content -LiteralPath $m -Raw -Encoding UTF8 | ConvertFrom-Json) } catch { return $null }
   }
 
-  # 書き込んでよいフォルダか。'new'(ない・空)/ 'update'(Muse Helper が入っている)/ それ以外は理由の文字列
-  function Check-Folder([string]$dir) {
+  # 書き込んでよいフォルダか。'new'(ない・空)/ 'update'(Muse Helper が入っている)/ それ以外は書き込めない理由
+  function Get-FolderState([string]$dir) {
     if (-not (Test-Path -LiteralPath $dir)) { return 'new' }
     if (-not (Test-Path -LiteralPath $dir -PathType Container)) { return 'フォルダではなくファイルがあります。' }
-    if (Test-Path -LiteralPath (Join-Path $dir '.git')) {
-      return 'git で管理しているフォルダです。git pull で更新してください。'
-    }
-    $items = @(Get-ChildItem -LiteralPath $dir -Force)
-    if ($items.Count -eq 0) { return 'new' }
+    if (Test-Path -LiteralPath (Join-Path $dir '.git')) { return 'git で管理しているフォルダです。git pull で更新してください。' }
+    if (@(Get-ChildItem -LiteralPath $dir -Force).Count -eq 0) { return 'new' }
     $m = Read-Manifest $dir
     if ($m -and $m.name -eq 'Muse Helper') { return 'update' }
     return 'Muse Helper ではないファイルが入っています。別のフォルダを指定してください。'
   }
 
-  Write-Host ''
-  Write-Host '==============================================' -ForegroundColor Magenta
-  Write-Host '  Muse Helper セットアップ' -ForegroundColor Magenta
-  Write-Host '==============================================' -ForegroundColor Magenta
-
-  try {
-    # PowerShell 5.1 の既定では TLS 1.2 を使わないことがあるため
-    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
-
-    # ---------- ブラウザ ----------
-    Step 'ブラウザを確認しています'
-    $found = @()
-    foreach ($b in $Browsers) {
-      $path = Find-Browser $b
-      if ($path) { $found += @{ Name = $b.Name; Path = $path; Url = $b.Url; DevMode = $b.DevMode; Load = $b.Load } }
-    }
-    if ($found.Count -eq 0) {
-      Warn '対応するブラウザ(Google Chrome・Microsoft Edge・Brave・Vivaldi・Opera)が見つかりませんでした。'
-      Warn 'https://www.google.com/chrome/ などから入れてから、もう一度実行してください。'
-      Warn '(別の場所に入れている場合は、このまま続けられます。案内は Google Chrome の表示で出します)'
-      $ans = Read-Host '  続けますか? [y/N]'
-      if ($ans -notmatch '^[yY]') { return }
-      $browser = $Browsers[0].Clone()
-      $browser.Path = $null
-    } elseif ($found.Count -eq 1) {
-      $browser = $found[0]
-      Ok "$($browser.Name) に入れます"
-    } else {
-      Info 'どのブラウザに入れますか?'
-      for ($i = 0; $i -lt $found.Count; $i++) { Info "  $($i + 1). $($found[$i].Name)" }
-      while ($true) {
-        $answer = (Read-Host "  番号(Enter で 1. $($found[0].Name))").Trim()
-        if (-not $answer) { $answer = '1' }
-        $n = 0
-        if ([int]::TryParse($answer, [ref]$n) -and $n -ge 1 -and $n -le $found.Count) { break }
-        Warn "1〜$($found.Count) の番号を入力してください。"
-      }
-      $browser = $found[$n - 1]
-      Ok "$($browser.Name) に入れます"
-    }
-    $bn = $browser.Name
-
-    # ---------- 最新版 ----------
-    Step '最新版を確認しています'
-    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers @{ 'User-Agent' = 'muse-helper-setup' }
-    $tag = [string]$release.tag_name
-    if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw "最新版の番号を読み取れませんでした($tag)。" }
-    $version = $tag.Substring(1)
-    Ok "最新版は $tag です"
-
-    # ---------- フォルダ ----------
-    Step 'インストールするフォルダを決めます'
-    Info "$bn はこのフォルダから直接読み込むため、インストール後もフォルダは削除・移動しないでください。"
+  # インストールするフォルダを聞く。@{ Dir; Update }(Update は Muse Helper が入っているフォルダ)。やめるときは $null
+  function Read-InstallFolder([string]$browserName, [string]$tag) {
+    Write-Step 'インストールするフォルダを決めます'
+    Write-Info "$browserName はこのフォルダから直接読み込むため、インストール後もフォルダは削除・移動しないでください。"
     $docs = [Environment]::GetFolderPath('MyDocuments')
     if (-not $docs) { $docs = $HOME }
     $default = Join-Path $docs 'muse-helper'
     while ($true) {
-      $answer = Read-Host "  フォルダ(Enter で $default)"
-      $dir = $answer.Trim().Trim('"')
+      $dir = (Read-Host "  フォルダ(Enter で $default)").Trim().Trim('"')
       if (-not $dir) { $dir = $default }
       $dir = [IO.Path]::GetFullPath([Environment]::ExpandEnvironmentVariables($dir))
-      $state = Check-Folder $dir
+      $state = Get-FolderState $dir
       if ($state -eq 'new' -or $state -eq 'update') { break }
-      Warn "$dir : $state"
+      Write-Warn "$dir : $state"
     }
     if ($state -eq 'update') {
       $cur = Read-Manifest $dir
-      Info "すでに Muse Helper v$($cur.version) が入っています。$tag で上書きして更新します(設定や保存したデータはそのまま引き継がれます)。"
-      $ans = Read-Host '  続けますか? [Y/n]'
-      if ($ans -match '^[nN]') { return }
+      Write-Info "すでに Muse Helper v$($cur.version) が入っています。$tag で上書きして更新します(設定や保存したデータはそのまま引き継がれます)。"
+      if (-not (Read-YesNo '続けますか?' $true)) { return $null }
     }
+    return @{ Dir = $dir; Update = ($state -eq 'update') }
+  }
 
-    # ---------- ダウンロードと展開 ----------
-    Step "$tag をダウンロードしています"
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) ("muse-helper-setup-" + [Guid]::NewGuid().ToString('N'))
+  # ---------- ダウンロードと展開 ----------
+  # $tag の zip をダウンロードして $dir に展開する(manifest.json は最後に書く)
+  function Install-Release([string]$tag, [string]$dir) {
+    Write-Step "$tag をダウンロードしています"
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('muse-helper-setup-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
       $zip = Join-Path $tmp 'muse-helper.zip'
-      Invoke-WebRequest -Uri "https://codeload.github.com/$Repo/zip/refs/tags/$tag" -OutFile $zip -UseBasicParsing -Headers @{ 'User-Agent' = 'muse-helper-setup' }
-      Ok 'ダウンロードしました'
+      Invoke-WebRequest -Uri "https://codeload.github.com/$Repo/zip/refs/tags/$tag" -OutFile $zip -UseBasicParsing -Headers $Headers
+      Write-Ok 'ダウンロードしました'
 
-      Step '展開しています'
+      Write-Step '展開しています'
       $out = Join-Path $tmp 'out'
       Expand-Archive -LiteralPath $zip -DestinationPath $out -Force
       # zip の中は muse-helper-1.2.3\ という1つのフォルダになっている
-      $src = @(Get-ChildItem -LiteralPath $out -Directory)
-      if ($src.Count -ne 1) { throw 'zip の中身が想定と違います。' }
-      $src = $src[0].FullName
+      $top = @(Get-ChildItem -LiteralPath $out -Directory)
+      if ($top.Count -ne 1) { throw 'zip の中身が想定と違います。' }
+      $src = $top[0].FullName
       $m = Read-Manifest $src
-      if (-not $m -or $m.name -ne 'Muse Helper' -or $m.version -ne $version) { throw 'zip の中身が Muse Helper の目的の版ではありませんでした。' }
+      if (-not $m -or $m.name -ne 'Muse Helper' -or $m.version -ne $tag.Substring(1)) { throw 'zip の中身が Muse Helper の目的の版ではありませんでした。' }
 
       if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
       # manifest.json は最後に書く(途中の状態でブラウザに新しい版と判断されないように)
@@ -176,33 +192,33 @@
         Copy-Item -LiteralPath $_.FullName -Destination $dir -Recurse -Force
       }
       Copy-Item -LiteralPath (Join-Path $src 'manifest.json') -Destination $dir -Force
-      Ok "$dir に展開しました"
+      Write-Ok "$dir に展開しました"
     } finally {
       Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
+  }
 
-    # ---------- 更新のとき ----------
-    if ($state -eq 'update') {
-      Step '仕上げ'
-      Info "muse.ai のタブを表示すると、使用率バッジに「$tag に更新 — クリックで再読み込み」が出るので押してください。"
-      Info "出ないときは $($browser.Url) で Muse Helper の再読み込みボタン(↻)を押し、muse.ai のタブを再読み込みします。"
-      Write-Host ''
-      Ok "Muse Helper を $tag に更新しました。"
-      Write-Host ''
-      return
-    }
+  # ---------- 仕上げ ----------
+  # 上書きして更新したとき: 再読み込みの方法を案内する
+  function Show-UpdateDone($browser, [string]$tag) {
+    Write-Step '仕上げ'
+    Write-Info "muse.ai のタブを表示すると、使用率バッジに「$tag に更新 — クリックで再読み込み」が出るので押してください。"
+    Write-Info "出ないときは $($browser.Url) で Muse Helper の再読み込みボタン(↻)を押し、muse.ai のタブを再読み込みします。"
+    Write-Host ''
+    Write-Ok "Muse Helper を $tag に更新しました。"
+    Write-Host ''
+  }
 
-    # ---------- ブラウザに読み込む ----------
-    Step "$bn に読み込みます"
+  # 新しく入れたとき: 拡張機能のページを開いてもらい、フォルダを読み込む手順を案内して、最後に muse.ai を開く
+  function Add-ToBrowser($browser, [string]$dir) {
+    $bn = $browser.Name
+    $url = $browser.Url
+    Write-Step "$bn に読み込みます"
     # ブラウザはコマンドラインで渡された chrome:// などの URL を開かない(空のウィンドウになる)ため、
     # 拡張機能のページの URL をクリップボードに入れて、アドレスバーに貼り付けてもらう
-    $url = $browser.Url
-    $clip = $true
-    try { Set-Clipboard -Value $url } catch { $clip = $false }
-
     Write-Host ''
     Write-Host "  まず、$bn で拡張機能のページ($url)を開きます。" -ForegroundColor White
-    if ($clip) {
+    if (Set-ClipboardSafe $url) {
       Write-Host "  $url をクリップボードにコピーしました。$bn のアドレスバーをクリックし、"
       Write-Host '  Ctrl+V で貼り付けて Enter を押してください。'
     } else {
@@ -211,13 +227,13 @@
     Write-Host ''
     if ($browser.Path) {
       Read-Host "  Enter を押すと $bn のウィンドウを開きます" | Out-Null
-      try { Start-Process -FilePath $browser.Path } catch { Warn "$bn を開けませんでした。自分で $bn を開いてください。" }
+      try { Start-Process -FilePath $browser.Path } catch { Write-Warn "$bn を開けませんでした。自分で $bn を開いてください。" }
     }
     Write-Host ''
     Read-Host '  拡張機能のページが開いたら Enter を押してください' | Out-Null
 
-    try { Set-Clipboard -Value $dir; Ok 'フォルダのパスをクリップボードにコピーしました' }
-    catch { Warn "クリップボードにコピーできませんでした。フォルダは $dir です" }
+    if (Set-ClipboardSafe $dir) { Write-Ok 'フォルダのパスをクリップボードにコピーしました' }
+    else { Write-Warn "クリップボードにコピーできませんでした。フォルダは $dir です" }
 
     Write-Host ''
     Write-Host '  拡張機能のページで、次の順に操作してください:' -ForegroundColor White
@@ -234,23 +250,50 @@
     if ($browser.Path) {
       try { Start-Process -FilePath $browser.Path -ArgumentList 'https://muse.ai/' } catch {}
     } else {
-      Info "$bn で https://muse.ai/ を開いてください。"
+      Write-Info "$bn で https://muse.ai/ を開いてください。"
     }
+  }
 
+  function Show-InstallDone([string]$tag, [string]$dir) {
     Write-Host ''
-    Ok "Muse Helper $tag のセットアップが終わりました。"
-    Info 'muse.ai を開くと、使い方ガイドが主な機能を順に紹介します。'
+    Write-Ok "Muse Helper $tag のセットアップが終わりました。"
+    Write-Info 'muse.ai を開くと、使い方ガイドが主な機能を順に紹介します。'
     Write-Host ''
     Write-Host '  【おすすめ】自動更新のフォルダを設定しておくと、新しい版をボタン1つで更新できます:' -ForegroundColor White
-    Info '  muse.ai の設定画面 →「Muse Helper」→「アップデート」→「自動更新のフォルダを設定する」を押し、'
-    Info "  このフォルダ($dir)を選んでください(パスはクリップボードに入っているので Ctrl+V で貼り付けられます)。"
-    Info '  設定しなくても、新しい版が出たときに使用率バッジを押すと、そこでフォルダを選んで更新できます。'
+    Write-Info '  muse.ai の設定画面 →「Muse Helper」→「アップデート」→「自動更新のフォルダを設定する」を押し、'
+    Write-Info "  このフォルダ($dir)を選んでください(パスはクリップボードに入っているので Ctrl+V で貼り付けられます)。"
+    Write-Info '  設定しなくても、新しい版が出たときに使用率バッジを押すと、そこでフォルダを選んで更新できます。'
     Write-Host ''
-    Info "インストールしたフォルダ: $dir"
+    Write-Info "インストールしたフォルダ: $dir"
     Write-Host ''
+  }
+
+  # ---------- 本体 ----------
+  Write-Host ''
+  Write-Host '==============================================' -ForegroundColor Magenta
+  Write-Host '  Muse Helper セットアップ' -ForegroundColor Magenta
+  Write-Host '==============================================' -ForegroundColor Magenta
+
+  try {
+    # PowerShell 5.1 の既定では TLS 1.2 を使わないことがあるため
+    [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+
+    $browser = Select-Browser
+    if (-not $browser) { return }
+    $tag = Get-LatestTag
+    $target = Read-InstallFolder $browser.Name $tag
+    if (-not $target) { return }
+    Install-Release $tag $target.Dir
+
+    if ($target.Update) {
+      Show-UpdateDone $browser $tag
+    } else {
+      Add-ToBrowser $browser $target.Dir
+      Show-InstallDone $tag $target.Dir
+    }
   } catch {
-    Fail "セットアップを完了できませんでした: $($_.Exception.Message)"
-    Info "手作業でのインストール方法: https://github.com/$Repo#インストール"
+    Write-Fail "セットアップを完了できませんでした: $($_.Exception.Message)"
+    Write-Info "手作業でのインストール方法: https://github.com/$Repo#インストール"
     Write-Host ''
   }
 }
