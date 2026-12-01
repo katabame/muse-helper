@@ -93,6 +93,7 @@ async function devCheck(intervalMs) {
     await new Promise((r) => setTimeout(r, 500));
     if ((await devHash()) !== now) return { changed: false }; // まだ書き込み中。次の確認で
     await recordReload('auto');
+    await snapshotIfNewer();
     chrome.runtime.reload(); // storage.session は再読み込みで消えるので、起動後に新しい中身で記録し直される
     return { changed: true };
   })();
@@ -107,7 +108,16 @@ async function checkDisk() {
   if (prev.disk === disk && prev.unpacked === unpacked) return prev;
   const next = { ...prev, disk, unpacked };
   await chrome.storage.local.set({ [UPDATE_KEY]: next });
+  // フォルダに新しい版が置かれた(zip の上書き・git pull)。chrome://extensions の ↻ で再読み込みされる前に、設定とデータを写しておく
+  if (disk && disk !== prev.disk && MuseHelper.isNewer(disk, chrome.runtime.getManifest().version)) await snapshotIfNewer();
   return next;
+}
+// フォルダの版が今動いている版より新しければ(これから更新される)、設定とデータを museUpdateBackup に写す(更新のあとに比べる)
+async function snapshotIfNewer() {
+  try {
+    const disk = await diskVersion();
+    if (disk && MuseHelper.isNewer(disk, chrome.runtime.getManifest().version)) await MuseHelper.snapshotForUpdate();
+  } catch (e) {}
 }
 // パッケージ化されていない(フォルダから読み込んだ)拡張機能か。
 // management が使えなければ manifest で判断する(ストアからインストールした拡張機能の manifest には update_url が入る)
@@ -144,6 +154,7 @@ async function updating() {
 // 拡張機能を再読み込みする(開いている muse.ai のタブは、content.js が古いスクリプトになったことに気づいて読み込み直す)
 async function reloadSelf(by, sender) {
   await recordReload(by === 'update' ? 'update' : 'manual');
+  await snapshotIfNewer();
   // 自動更新のあと: 再読み込みすると自動更新のウィンドウは中のページだけが消えて(about:blank)残るので、先に閉じる。
   // 閉じるのは、updater.html から頼まれ、そのページがこちらで開いたポップアップ(タブ1つ)にあるときだけ
   if (by === 'update' && sender && sender.tab && (sender.url || '').startsWith(chrome.runtime.getURL('updater.html'))) {
@@ -192,7 +203,13 @@ async function schedule() {
 
 chrome.runtime.onInstalled.addListener((d) => { // インストール時・拡張機能の更新時
   schedule();
-  if (d && d.reason === 'update') rememberUpdate(d.previousVersion);
+  if (d && d.reason === 'update') {
+    rememberUpdate(d.previousVersion);
+    // 更新の前に写した設定とデータと比べ、なくなったものは戻す(変わったものは restore.js が戻すかを聞く)
+    MuseHelper.checkAfterUpdate(d.previousVersion, chrome.runtime.getManifest().version).catch(() => {});
+  }
+  // 入れ直したとき: フォルダに自動更新のバックアップ(muse-helper-backup.json)があれば、戻すかを聞けるようにする
+  if (d && d.reason === 'install') MuseHelper.checkAfterInstall().catch(() => {});
 });
 
 // ---------- 更新後の変更点(whatsnew.js) ----------

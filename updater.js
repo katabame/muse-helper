@@ -9,6 +9,7 @@
 //   - 書き込みの間は、デベロッパーモードの自動の再読み込みを止める(途中の状態で再読み込みしないように)
 //   - ダウンロードと書き込みの一時的な失敗は、少し待って自動でやり直す(書き込みは失敗したファイルから)。
 //     書き込みの途中でウィンドウを閉じようとしたら確かめる
+//   - 書き込む前に、設定とデータを拡張機能の中(museUpdateBackup)とフォルダ(muse-helper-backup.json)に写す(common.js の「更新の前後のバックアップ」)
 //   - 新しい版にないファイルは消さない(利用者が置いたファイルを消さないように。古いファイルが残っても動きには影響しない)
 // - ?tag=v0.9.1 で開くと、その版に更新する(書き込みの許可が残っていれば、すぐに始める)。tag がなければフォルダの設定だけ
 (() => {
@@ -234,6 +235,16 @@
       if (!next || next.name !== 'Muse Helper') throw new Error('ダウンロードした zip は Muse Helper ではありません');
       if (next.version !== tag.replace(/^v/i, '')) throw new Error(`ダウンロードした zip の版(${next.version})が ${tag} と違います`);
 
+      // 更新の前に、設定とデータを写す(拡張機能の中と、フォルダの muse-helper-backup.json)。
+      // フォルダのファイルは、拡張機能を削除して入れ直したときに戻すためのもの。書けなくても更新は続ける
+      let backupNote = '';
+      try {
+        const data = await M.snapshotForUpdate();
+        await writeFile(handle, [M.BACKUP_FILE], new TextEncoder().encode(M.backupJson(data)));
+      } catch (e) {
+        backupNote = `(設定とデータのバックアップをフォルダに書けませんでした: ${(e && e.message) || e})`;
+      }
+
       // 書き込み(manifest.json は最後)
       writing = true;
       await send({ type: 'museUpdating', on: true });
@@ -252,7 +263,7 @@
         // やり直しで長くかかっても、自動の再読み込みを止めたままにする(museUpdating は2分で切れる)
         if (Date.now() - marked > 30000) { marked = Date.now(); await send({ type: 'museUpdating', on: true }); }
       }
-      status(`${tag} に更新しました。再読み込みしています…`, 'good');
+      status(`${tag} に更新しました。再読み込みしています…${backupNote}`, 'good');
       // 再読み込みすると、このページは閉じ、muse.ai のタブは読み込み直されて変更点が表示される
       await send({ type: 'museUpdating', on: false });
       writing = false;

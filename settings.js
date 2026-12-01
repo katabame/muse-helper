@@ -849,9 +849,8 @@
   }
 
   // ---------- バックアップ ----------
-  // muse で始まるキーをまとめて JSON に。アップデート確認の結果と通知済みの記録は含めない
-  const BACKUP_SKIP = [MuseHelper.UPDATE_KEY, MuseHelper.NOTIFIED_KEY, MuseHelper.SUMMARY_PROMPTED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.WHATS_NEW_KEY, MuseHelper.UPDATER_KEY];
-  const backupKey = (k) => /^muse/.test(k) && !BACKUP_SKIP.includes(k);
+  // muse で始まるキーをまとめて JSON に。アップデート確認の結果と通知済みの記録などは含めない(common.js の backupKey)
+  const backupKey = MuseHelper.backupKey;
 
   function buildBackupSection() {
     const wrap = el('div', 'space-y-1.5');
@@ -872,6 +871,10 @@
     card.appendChild(file);
     card.appendChild(actionRow('muse-helper-backup-import', 'button', 'ファイルから読み込む',
       '書き出したファイルを選ぶと、内容を確認してから読み込みます', () => file.click()));
+    card.appendChild(divider());
+    // 更新の直前に自動で写したもの(common.js の「更新の前後のバックアップ」)
+    card.appendChild(actionRow('muse-helper-backup-update', 'button', '更新前のバックアップから戻す',
+      '新しい版に更新する直前に、設定とデータを自動で保存しています。内容を確認してから読み込みます', readUpdateBackup));
     // 読み込みの確認
     const confirm = el('div', 'muse-helper-backup-confirm');
     const cr = row();
@@ -946,6 +949,26 @@
       backupStatus = `読み込めませんでした: ${(e && e.message) || e}`;
     }
     syncAll(syncBackup);
+  }
+
+  function readUpdateBackup() {
+    pendingImport = null;
+    try {
+      chrome.storage.local.get(MuseHelper.UPDATE_BACKUP_KEY, (v) => {
+        const b = v && v[MuseHelper.UPDATE_BACKUP_KEY];
+        const data = {};
+        if (b && b.data) for (const k of Object.keys(b.data)) if (backupKey(k)) data[k] = b.data[k];
+        if (!Object.keys(data).length) backupStatus = 'まだ更新前のバックアップはありません(新しい版に更新するときに自動で保存します)';
+        else {
+          pendingImport = { name: `更新前のバックアップ${b.from ? `(v${b.from})` : ''}`, data, exportedAt: b.at };
+          backupStatus = '';
+        }
+        syncAll(syncBackup);
+      });
+    } catch (e) {
+      backupStatus = `読み込めませんでした: ${(e && e.message) || e}`;
+      syncAll(syncBackup);
+    }
   }
 
   function applyBackup() {

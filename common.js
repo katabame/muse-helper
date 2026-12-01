@@ -650,3 +650,108 @@ globalThis.MuseHelper = (() => {
     },
   };
 })();
+
+// ---------- 更新の前後のバックアップ ----------
+// 更新の直前に、設定とデータ(バックアップの対象のキー)を museUpdateBackup に写しておき、
+// 更新のあと(background.js の onInstalled)に今の中身と比べる。
+// - 更新でなくなったキーは、自動でバックアップから戻す
+// - 中身が変わったキーは museUpdateRestore に残し、restore.js が「更新前に戻す」かを聞く
+//   (使用率の記録や下書きのように、更新の間にも正しく変わりうるキーは、変わっても聞かない)
+// 自動更新(updater.html)では、インストールしたフォルダにも muse-helper-backup.json を書く。
+// 拡張機能を削除して入れ直すと chrome.storage は消えるが、同じフォルダのファイルは残るので、入れ直したあとに戻せる
+(() => {
+  const M = globalThis.MuseHelper;
+  const UPDATE_BACKUP_KEY = 'museUpdateBackup'; // { from: 更新前の版, at, data, file?: true(フォルダのファイルから読んだ) }
+  const UPDATE_RESTORE_KEY = 'museUpdateRestore'; // { from, to, at, restored: [キー], changed: [キー], install?: true }
+  const BACKUP_FILE = 'muse-helper-backup.json';
+  // バックアップ(ファイルへの書き出し・更新前の写し)に入れないキー(その環境だけの状態や、一時的な記録)
+  const BACKUP_SKIP = [M.UPDATE_KEY, M.NOTIFIED_KEY, M.SUMMARY_PROMPTED_KEY, M.DEV_RELOAD_KEY, M.WHATS_NEW_KEY, M.UPDATER_KEY,
+    UPDATE_BACKUP_KEY, UPDATE_RESTORE_KEY];
+  const backupKey = (k) => /^muse/.test(k) && !BACKUP_SKIP.includes(k);
+  // 更新の間にも正しく変わりうるキー(中身が変わっても「更新前に戻す」かを聞かない。なくなったときは戻す)
+  const VOLATILE = [M.USAGE_KEY, M.HISTORY_KEY, M.ACTIVITY_KEY, M.DRAFTS_KEY, M.DRAFT_HISTORY_KEY, M.PALETTE_RECENT_KEY,
+    M.THREAD_NAMES_KEY, M.GUIDE_SEEN_KEY];
+  // 利用者に見せる名前(ないキーは「そのほかの設定」にまとめる)
+  const LABELS = {
+    [M.DRAFTS_KEY]: '下書き', [M.DRAFT_HISTORY_KEY]: '以前の下書き', [M.BOOKMARKS_KEY]: 'ブックマーク', [M.SNIPPETS_KEY]: '定型文',
+    [M.ACTIVITY_KEY]: '利用の記録', [M.HISTORY_KEY]: '使用率の記録', [M.USAGE_KEY]: '使用率', [M.SHORTCUT_KEYS_KEY]: 'ショートカットのキー',
+    [M.ADVANCED_KEY]: '上級者モードの設定', [M.THREAD_NAMES_KEY]: '会話の名前', [M.PALETTE_RECENT_KEY]: 'コマンドパレットの履歴',
+  };
+  // 「ブックマーク・定型文・そのほかの設定 3項目」のように
+  function describeKeys(keys) {
+    const names = [];
+    let other = 0;
+    for (const k of keys) { if (LABELS[k]) names.push(LABELS[k]); else other++; }
+    if (other) names.push(`そのほかの設定 ${other}項目`);
+    return names.join('・');
+  }
+  const pick = (all) => {
+    const data = {};
+    for (const k of Object.keys(all || {})) if (backupKey(k)) data[k] = all[k];
+    return data;
+  };
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  // 更新の直前に呼ぶ。from は今動いている版
+  async function snapshotForUpdate() {
+    const all = await chrome.storage.local.get(null);
+    const data = pick(all);
+    await chrome.storage.local.set({ [UPDATE_BACKUP_KEY]: { from: M.version(), at: Date.now(), data } });
+    return data;
+  }
+
+  // バックアップ(data)と今の中身(all)を比べる。{ missing: なくなったキー, changed: 中身が変わったキー(変わりうるキーを除く) }
+  function compareBackup(data, all) {
+    const missing = [], changed = [];
+    for (const k of Object.keys(data || {})) {
+      if (!backupKey(k)) continue;
+      if (!(k in (all || {}))) missing.push(k);
+      else if (!VOLATILE.includes(k) && !same(data[k], all[k])) changed.push(k);
+    }
+    return { missing, changed };
+  }
+
+  // 更新のあと(onInstalled の reason が 'update')に呼ぶ。prev は更新前の版、cur は今の版
+  async function checkAfterUpdate(prev, cur) {
+    if (!prev || !M.isNewer(cur, prev)) return null; // 同じ版の再読み込み(デベロッパーモード)では比べない
+    const snap = (await chrome.storage.local.get(UPDATE_BACKUP_KEY))[UPDATE_BACKUP_KEY];
+    if (!snap || snap.from !== prev || !snap.data) return null; // 更新の前に写せていない
+    const all = await chrome.storage.local.get(null);
+    const { missing, changed } = compareBackup(snap.data, all);
+    if (missing.length) {
+      const back = {};
+      for (const k of missing) back[k] = snap.data[k];
+      await chrome.storage.local.set(back);
+    }
+    const result = { from: prev, to: cur, at: Date.now(), restored: missing, changed };
+    if (missing.length || changed.length) await chrome.storage.local.set({ [UPDATE_RESTORE_KEY]: result });
+    return result;
+  }
+
+  // 新しくインストールしたとき(onInstalled の reason が 'install')に呼ぶ。
+  // フォルダに muse-helper-backup.json があり、まだ設定やデータがほとんどなければ、戻すかを聞けるようにする
+  async function checkAfterInstall() {
+    let j = null;
+    try {
+      const r = await fetch(chrome.runtime.getURL(BACKUP_FILE), { cache: 'no-store' });
+      if (r.ok) j = await r.json();
+    } catch (e) { return null; }
+    if (!j || j.app !== 'muse-helper' || !j.data || typeof j.data !== 'object') return null;
+    const data = pick(j.data);
+    if (!Object.keys(data).length) return null;
+    const at = Date.parse(j.exportedAt) || Date.now();
+    await chrome.storage.local.set({
+      [UPDATE_BACKUP_KEY]: { from: j.version || '', at, data, file: true },
+      [UPDATE_RESTORE_KEY]: { from: j.version || '', to: M.version(), at: Date.now(), restored: [], changed: Object.keys(data), install: true },
+    });
+    return data;
+  }
+
+  // ファイルに書き出す形(設定画面の「ファイルに書き出す」と同じ)
+  const backupJson = (data) => JSON.stringify({ app: 'muse-helper', version: M.version(), exportedAt: new Date().toISOString(), data }, null, 2);
+
+  Object.assign(M, {
+    UPDATE_BACKUP_KEY, UPDATE_RESTORE_KEY, BACKUP_FILE, backupKey, describeKeys,
+    snapshotForUpdate, compareBackup, checkAfterUpdate, checkAfterInstall, backupJson, pickBackup: pick,
+  });
+})();
