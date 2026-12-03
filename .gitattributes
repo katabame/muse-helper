@@ -1,3 +1,5 @@
 # GitHub の zip を作るときに、build.json の $Format:%H$ がコミット ID に置き換わる(どのコミットの zip かを見分けるため)
 build.json export-subst
 .gitattributes export-ignore
+# 拡張機能には要らないので、zip に入れない
+.github export-ignore
