@@ -102,6 +102,7 @@ MuseHelper.feature('palette', () => {
     const count = {};
     for (const it of out) count[it.title] = (count[it.title] || 0) + 1;
     for (const it of out) if (count[it.title] > 1 && !it.sub && it.path) it.sub = `ID …${it.path.split('/').pop().slice(-6)}`;
+    for (const it of out) if (it.path && M.activity && M.activity.isMuted(it.path)) it.sub += `${it.sub ? ' ・ ' : ''}通知をミュート中`;
     return out;
   }
   function bookmarks() {
@@ -154,6 +155,8 @@ MuseHelper.feature('palette', () => {
       { id: 'backChat', sc: 'backChat', title: '直前の会話に戻る', kw: 'ちょくぜん もどる まえ かいわ', ok: () => !!M.chatNav && M.chatNav.canBack(), run: () => M.chatNav.back() },
       { id: 'prevChat', sc: 'prevChat', title: 'サイドバーの1つ上の会話へ', kw: 'うえ まえ かいわ きりかえ', ok: () => !!M.chatNav, run: () => M.chatNav.prev() },
       { id: 'nextChat', sc: 'nextChat', title: 'サイドバーの1つ下の会話へ', kw: 'した つぎ かいわ きりかえ', ok: () => !!M.chatNav, run: () => M.chatNav.next() },
+      { id: 'mute', title: M.activity && M.activity.isMuted(location.pathname) ? 'この会話の通知のミュートを解除する' : 'この会話の通知をミュートする',
+        kw: 'つうち みゅーと かいじょ しずかに mute unmute notification', ok: () => !!M.activity && (M.isThreadPath(location.pathname) || location.pathname === '/'), run: () => M.activity.toggleMute() },
       { id: 'export', title: 'この会話を Markdown で書き出す', kw: 'かきだし えくすぽーと ほぞん まーくだうん export markdown', ok: () => !!M.exporter && M.exporter.available(), run: () => M.exporter.open() },
       { id: 'summary', title: '週次サマリーを画像で作る', kw: 'しゅうじ さまりー がぞう まとめ いっしゅうかん summary', ok: () => !!M.summary, run: () => M.summary.open() },
       { id: 'summary-prev', title: '先週のサマリーを画像で作る', kw: 'せんしゅう しゅうじ さまりー がぞう まとめ りせっと summary last week', ok: () => !!M.summary, run: () => M.summary.open({ prev: true }) },

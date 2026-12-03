@@ -310,6 +310,19 @@ globalThis.MuseHelper = (() => {
       window.postMessage({ source: 'muse-helper', type: 'md-request', id }, location.origin);
     });
   }
+  // 入力欄の上に4秒だけ出すお知らせ
+  function toast(text) {
+    const t = composerInput();
+    if (!t) return;
+    const r = t.getBoundingClientRect();
+    const n = document.createElement('div');
+    n.textContent = text;
+    n.style.cssText = `position:fixed;left:${Math.max(16, r.left)}px;bottom:${innerHeight - r.top + 8}px;z-index:2147483000;padding:6px 10px;` +
+      'border-radius:8px;font:12px/1.4 ' + FONT + ';color:#fff;background:rgba(30,30,30,.92);pointer-events:none;';
+    document.body.appendChild(n);
+    setTimeout(() => n.remove(), 4000);
+  }
+
   // ---------- Markdown の書き出し(会話の書き出しと、ブックマークのダイジェストで共有) ----------
   // 「2026/11/24 14:02」
   function mdStamp(t) {
@@ -560,6 +573,7 @@ globalThis.MuseHelper = (() => {
     SUMMARY_PROMPT_KEY: 'museSummaryPrompt', // false なら、リセットのあとに先週の週次サマリーを勧めない(既定は勧める)
     SUMMARY_PROMPTED_KEY: 'museSummaryPrompted', // 先週のサマリーを勧めて閉じた週の区切り(リセット日時。同じ週に繰り返さない)
     REPLY_NOTIFY_KEY: 'museNotifyReply', // false なら返信の通知を出さない(既定は通知)
+    MUTED_CHATS_KEY: 'museMutedChats', // [会話のパス] 返信の通知を出さない会話
     REPLY_PREVIEW_KEY: 'museNotifyReplyPreview', // true なら返信の通知に本文の冒頭を出す(既定は出さない)
     SNIPPETS_KEY: 'museSnippets', // [{ id, title, text }] 定型文
     PROMPTS_KEY: 'musePromptHistory', // [{ text, at, chatPath }] 送信したプロンプト(新しい順。バックアップには入れない)
@@ -665,7 +679,7 @@ globalThis.MuseHelper = (() => {
     HOUR, DAY, WEEK,
     resetDate, forecast, severity, when, projText,
     composerInput, composerLayout, charCount,
-    PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, mdStamp, mdMessage, mdDocument, saveMarkdown, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
+    PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, mdStamp, mdMessage, mdDocument, saveMarkdown, toast, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
     FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, threadRowName, threadDisplayName, isThreadPath, everyTick,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)
     fmt12: () => document.documentElement.getAttribute('data-muse-ts-format') === '12',
@@ -732,7 +746,7 @@ globalThis.MuseHelper = (() => {
   const LABELS = {
     [M.DRAFTS_KEY]: '下書き', [M.DRAFT_HISTORY_KEY]: '以前の下書き', [M.BOOKMARKS_KEY]: 'ブックマーク', [M.SNIPPETS_KEY]: '定型文',
     [M.ACTIVITY_KEY]: '利用の記録', [M.HISTORY_KEY]: '使用率の記録', [M.USAGE_KEY]: '使用率', [M.SHORTCUT_KEYS_KEY]: 'ショートカットのキー',
-    [M.ADVANCED_KEY]: '上級者モードの設定', [M.THREAD_NAMES_KEY]: '会話の名前', [M.PALETTE_RECENT_KEY]: 'コマンドパレットの履歴',
+    [M.MUTED_CHATS_KEY]: '通知をミュートした会話', [M.ADVANCED_KEY]: '上級者モードの設定', [M.THREAD_NAMES_KEY]: '会話の名前', [M.PALETTE_RECENT_KEY]: 'コマンドパレットの履歴',
   };
   // 「ブックマーク・定型文・そのほかの設定 3項目」のように
   function describeKeys(keys) {

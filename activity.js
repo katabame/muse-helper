@@ -1,6 +1,7 @@
 // 新しいメッセージの見張り(isolated world)。
 // - 利用の記録: 自分が送ったメッセージ・届いた返信を日ごとに数える(museActivity。送信は時間帯ごとにも)
 // - 返信の通知: タブを見ていない間に相手の返信が書き終わったら、Chrome の通知で知らせる
+//   (会話ごとにミュートできる。コマンドパレットで切り替え、設定画面で一覧と解除)
 //
 // 「新しいメッセージ」は、このタブで初めて見えたメッセージのうち、送信時刻が直近(5分以内)のもの。
 // 会話を切り替えたときや、過去のメッセージを読み込んだときに出てくる古いメッセージは数えない。
@@ -21,6 +22,7 @@ MuseHelper.feature('activity', () => {
   let baselined = false;
   let replyNotify = true;
   let replyPreview = false;
+  let muted = []; // 返信の通知をミュートした会話のパス
 
   function scan() {
     if (!M.alive()) return;
@@ -93,7 +95,7 @@ MuseHelper.feature('activity', () => {
 
   // ---------- 返信の通知 ----------
   function notifyReply(id, p) {
-    if (!replyNotify) return;
+    if (!replyNotify || muted.includes(location.pathname)) return;
     if (document.visibilityState === 'visible' && document.hasFocus()) return; // 見ているなら通知しない
     const title = M.chatTitle();
     const head = p.text.length > 80 ? `${p.text.slice(0, 80)}…` : p.text;
@@ -104,6 +106,16 @@ MuseHelper.feature('activity', () => {
         message: replyPreview && head ? head : `${title ? `「${title}」に` : ''}返信が届きました。クリックすると開きます。`,
       }, () => void chrome.runtime.lastError);
     } catch (e) {}
+  }
+
+  // 開いている会話の返信の通知をミュートする / 解除する
+  async function toggleMute() {
+    const path = location.pathname;
+    const v = await chrome.storage.local.get(M.MUTED_CHATS_KEY);
+    const list = v[M.MUTED_CHATS_KEY] || [];
+    const on = !list.includes(path);
+    await chrome.storage.local.set({ [M.MUTED_CHATS_KEY]: on ? [...list, path] : list.filter((p) => p !== path) });
+    M.toast(on ? 'この会話の返信の通知をミュートしました' : 'この会話の返信の通知のミュートを解除しました');
   }
 
   // ---------- 起動 ----------
@@ -117,17 +129,19 @@ MuseHelper.feature('activity', () => {
   setTimeout(scan, 1500);
 
   try {
-    chrome.storage.local.get([M.REPLY_NOTIFY_KEY, M.REPLY_PREVIEW_KEY], (v) => {
+    chrome.storage.local.get([M.REPLY_NOTIFY_KEY, M.REPLY_PREVIEW_KEY, M.MUTED_CHATS_KEY], (v) => {
+      muted = (v && v[M.MUTED_CHATS_KEY]) || [];
       replyNotify = !(v && v[M.REPLY_NOTIFY_KEY] === false);
       replyPreview = !!(v && v[M.REPLY_PREVIEW_KEY]);
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
+      if (changes[M.MUTED_CHATS_KEY]) muted = changes[M.MUTED_CHATS_KEY].newValue || [];
       if (changes[M.REPLY_NOTIFY_KEY]) replyNotify = changes[M.REPLY_NOTIFY_KEY].newValue !== false;
       if (changes[M.REPLY_PREVIEW_KEY]) replyPreview = !!changes[M.REPLY_PREVIEW_KEY].newValue;
     });
   } catch (e) {}
 
-  // 調査・テスト用
-  M.activity = { scan, tick, pendingCount: () => pending.size };
+  // コマンドパレット(palette.js)から使う。scan・tick・pendingCount は調査・テスト用
+  M.activity = { isMuted: (path) => muted.includes(path), toggleMute, scan, tick, pendingCount: () => pending.size };
 });

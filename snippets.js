@@ -168,19 +168,7 @@ MuseHelper.feature('snippets', () => {
     tg.t.setSelectionRange(tg.start, tg.end);
     M.insertText(tg.t, text);
     if (cursor >= 0) tg.t.setSelectionRange(tg.start + cursor, tg.start + cursor);
-    if (note) toast(note);
-  }
-
-  function toast(text) {
-    const t = M.composerInput();
-    if (!t) return;
-    const r = t.getBoundingClientRect();
-    const n = document.createElement('div');
-    n.textContent = text;
-    n.style.cssText = `position:fixed;left:${Math.max(16, r.left)}px;bottom:${innerHeight - r.top + 8}px;z-index:2147483000;padding:6px 10px;` +
-      'border-radius:8px;font:12px/1.4 ' + M.FONT + ';color:#fff;background:rgba(30,30,30,.92);pointer-events:none;';
-    document.body.appendChild(n);
-    setTimeout(() => n.remove(), 4000);
+    if (note) M.toast(note);
   }
 
   // コマンドパレット(palette.js)から: 今の入力欄のカーソル位置(選んでいる文字があればそこ)に挿入する

@@ -65,6 +65,8 @@
   let pendingImport = null; // 読み込み待ちのバックアップ { name, data, exportedAt }
   let backupStatus = '';
   let bookmarkCount = 0;
+  let mutedChats = []; // 返信の通知をミュートした会話のパス
+  let threadNames = {}; // { [会話のパス]: サイドバーでの名前 }
   let promptCount = 0; // 送信履歴の件数
   let confirmPromptsUntil = 0; // 送信履歴の消去の確認待ち
 
@@ -1023,7 +1025,34 @@
     });
     card.appendChild(test);
     wrap.appendChild(card);
+    wrap.appendChild(el('div', 'muse-helper-muted bg-fill-secondary-elevated rounded-16 p-1.5 mt-3'));
     return wrap;
+  }
+
+  // 返信の通知をミュートした会話の一覧
+  function syncMuted(pane) {
+    const card = pane.querySelector('.muse-helper-muted');
+    if (!card) return;
+    card.textContent = '';
+    const head = row();
+    head.appendChild(texts('返信の通知をミュートした会話', mutedChats.length ? `${mutedChats.length}件` :
+      `ありません。会話を開いてコマンドパレット(${keyText('palette')})の「この会話の通知をミュートする」で追加できます`));
+    card.appendChild(head);
+    for (const path of mutedChats) {
+      const name = path === '/' ? 'メインチャット' : threadNames[path] ? MuseHelper.threadDisplayName(threadNames[path]) : `会話 ${path.split('/').pop().slice(0, 8)}…`;
+      const r = row();
+      r.appendChild(texts(name));
+      const b = el('button', 'muse-helper-btn', '解除');
+      b.type = 'button';
+      b.setAttribute('aria-label', `「${name}」のミュートを解除`);
+      b.addEventListener('click', () => {
+        mutedChats = mutedChats.filter((p) => p !== path);
+        try { chrome.storage.local.set({ [MuseHelper.MUTED_CHATS_KEY]: mutedChats }); } catch (e) {}
+        syncAll(syncMuted);
+      });
+      r.appendChild(b);
+      card.append(divider(), r);
+    }
   }
 
   // ---------- 下書き ----------
@@ -1665,6 +1694,7 @@
     syncPace(pane);
     syncDrafts(pane);
     syncPrompts(pane);
+    syncMuted(pane);
     syncPrefs(pane);
     syncBookmarks(pane);
     syncStats(pane);
@@ -1794,7 +1824,9 @@
   try {
     chrome.storage.local.get([TS_FMT_KEY, TS_MODE_KEY, MuseHelper.UPDATE_KEY, MuseHelper.USAGE_KEY, MuseHelper.HISTORY_KEY, MuseHelper.PACE_BADGE_KEY,
       MuseHelper.DRAFTS_KEY, MuseHelper.DRAFTS_ENABLED_KEY, MuseHelper.DEV_MODE_KEY, MuseHelper.ADVANCED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.SEND_KEY_KEY, MuseHelper.BOOKMARKS_KEY, MuseHelper.SNIPPETS_KEY, MuseHelper.ACTIVITY_KEY, MuseHelper.CHAT_WIDTH_KEY, MuseHelper.FONT_SCALE_KEY,
-      MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.UPDATER_KEY, MuseHelper.PROMPTS_KEY, ...Object.keys(prefs)], (v) => {
+      MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.UPDATER_KEY, MuseHelper.PROMPTS_KEY, MuseHelper.MUTED_CHATS_KEY, MuseHelper.THREAD_NAMES_KEY, ...Object.keys(prefs)], (v) => {
+      mutedChats = (v && v[MuseHelper.MUTED_CHATS_KEY]) || [];
+      threadNames = (v && v[MuseHelper.THREAD_NAMES_KEY]) || {};
       promptCount = ((v && v[MuseHelper.PROMPTS_KEY]) || []).length;
       applyLayoutValues(v || {});
       bookmarkCount = Object.keys((v && v[MuseHelper.BOOKMARKS_KEY]) || {}).length;
@@ -1830,6 +1862,11 @@
         for (const k of lk) if (changes[k]) v[k] = changes[k].newValue;
         applyLayoutValues(v, true);
         syncAll(syncPane);
+      }
+      if (area === 'local' && (changes[MuseHelper.MUTED_CHATS_KEY] || changes[MuseHelper.THREAD_NAMES_KEY])) {
+        if (changes[MuseHelper.MUTED_CHATS_KEY]) mutedChats = changes[MuseHelper.MUTED_CHATS_KEY].newValue || [];
+        if (changes[MuseHelper.THREAD_NAMES_KEY]) threadNames = changes[MuseHelper.THREAD_NAMES_KEY].newValue || {};
+        syncAll(syncMuted);
       }
       if (area === 'local' && changes[MuseHelper.PROMPTS_KEY]) {
         promptCount = (changes[MuseHelper.PROMPTS_KEY].newValue || []).length;
