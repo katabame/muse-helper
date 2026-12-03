@@ -3,6 +3,7 @@
 // - 一覧は画面右上のパネル(Alt+B / 設定画面から開く)。項目を押すとそのメッセージへ移動する
 //   別の会話のメッセージなら、その会話を開いてから移動する(sessionStorage で移動先を引き継ぐ)
 // - 本文は書式ごと保存し(許可したタグだけの木構造)、読み込まれていないメッセージでもパネルで全文を読める
+// - 一覧の下の「ダイジェスト書き出し」で、ブックマークした発言だけを1つの Markdown にする(絞り込み中は、出ている分だけ)
 // - 読み込まれていないメッセージへ移動するときは、見つかるまで会話を上へ読み込む(設定でオフにできる)
 MuseHelper.feature('bookmarks', () => {
   'use strict';
@@ -58,6 +59,8 @@ MuseHelper.feature('bookmarks', () => {
     .muse-bm-count { flex: none; margin-left: auto; padding-left: 6px; font: 11px/1 ${M.FONT}; color: #c98500; pointer-events: none; }
     .muse-bm-count::before { content: "★" attr(data-count); }
     #${PANEL} .bm-note { margin: 0 8px 8px; padding: 6px 8px; border-radius: 8px; font-size: 12px; background: rgba(217,119,6,.14); }
+    #${PANEL} .bm-digest { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; font-size: 12px; border-top: 1px solid rgba(128,128,128,.2); }
+    #${PANEL} .bm-digest span { flex: 1; opacity: .75; }
     #${PANEL} .bm-empty { padding: 4px 8px 8px; font-size: 12px; opacity: .65; }
     #${PANEL} .bm-group { margin: 8px 8px 2px; font-size: 11px; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     #${PANEL} .bm-item { display: flex; align-items: flex-start; gap: 4px; border-radius: 8px; }
@@ -627,7 +630,7 @@ MuseHelper.feature('bookmarks', () => {
       render();
     });
     tools.append(q, so);
-    p.append(head, tools, el('div', 'bm-body'));
+    p.append(head, tools, el('div', 'bm-body'), digestBar());
     document.body.appendChild(p);
     M.avoidBadge(p);
     render();
@@ -643,16 +646,26 @@ MuseHelper.feature('bookmarks', () => {
   }
   const toggleOpen = () => (panel() ? hide() : open());
 
+  // 絞り込みに一致するブックマーク(絞り込みがなければ全部)
+  function matched() {
+    const list = Object.entries(marks).map(([id, b]) => ({ id, ...b }));
+    const q = query.trim().toLowerCase();
+    return q ? list.filter((b) => `${b.body ? flat(b.body) : b.text}\n${b.memo || ''}\n${b.title || ''}\n${names[b.path] || ''}`.toLowerCase().includes(q)) : list;
+  }
+
   function render() {
     const p = panel();
     if (!p) return;
-    const list = Object.entries(marks).map(([id, b]) => ({ id, ...b }));
+    const list = Object.keys(marks);
+    const shown = matched();
     p.querySelector('.bm-title').textContent = `ブックマーク(${list.length}件)`;
     const body = p.querySelector('.bm-body');
     body.textContent = '';
     if (viewing && !marks[viewing]) viewing = null;
     p.classList.toggle('bm-wide', !!viewing);
     p.querySelector('.bm-tools').style.display = viewing ? 'none' : '';
+    p.querySelector('.bm-digest').style.display = viewing || !shown.length ? 'none' : '';
+    p.querySelector('.bm-digest span').textContent = `ダイジェスト書き出し(${query.trim() ? '絞り込み中の ' : ''}${shown.length}件)`;
     if (loading) {
       const n = el('div', 'bm-note', `過去のメッセージを読み込んでいます…(読み込み済み ${loading.count} 件)`);
       const stop = el('button', 'bm-btn', '中止');
@@ -666,8 +679,6 @@ MuseHelper.feature('bookmarks', () => {
       body.appendChild(el('div', 'bm-empty', 'メッセージにマウスを乗せ、時刻の横の ☆ を押すと追加できます。'));
       return;
     }
-    const q = query.trim().toLowerCase();
-    const shown = q ? list.filter((b) => `${b.body ? flat(b.body) : b.text}\n${b.memo || ''}\n${b.title || ''}\n${names[b.path] || ''}`.toLowerCase().includes(q)) : list;
     if (!shown.length) {
       body.appendChild(el('div', 'bm-empty', '一致するブックマークはありません。'));
       return;
@@ -834,6 +845,52 @@ MuseHelper.feature('bookmarks', () => {
     }
     if (Array.isArray(b.body) && b.body.length) return hasRich(b.body) ? toMarkdown(b.body) : sourceText(b.body);
     return b.text || '';
+  }
+
+  // ---------- ダイジェスト書き出し ----------
+  // ブックマークした発言を1つの Markdown に。会話ごと(最初の発言が古い会話から)にまとめ、会話の中は発言の順。
+  // 発言の形は会話の書き出しと同じ(common.js の mdMessage)
+  async function digest() {
+    const time = (b) => b.at || b.savedAt;
+    const items = matched().sort((a, b) => time(a) - time(b));
+    const texts = new Map(await Promise.all(items.map(async (b) => {
+      const text = await markdownOf(b.id);
+      // 保存した本文が途中までのとき(古い形式・とても長い発言)は、そのことを書き添える
+      const cut = !findMessage(b.id) && (!b.body || b.len >= MAX_CHARS);
+      return [b.id, cut ? `${text}\n\n*(保存されているのはここまでです)*` : text];
+    })));
+    const groups = new Map();
+    for (const b of items) groups.set(b.path, [...(groups.get(b.path) || []), b]);
+    const out = ['# ブックマーク', '', `- 書き出し日時: ${M.mdStamp(Date.now())}`, `- メッセージ: ${items.length}件`];
+    for (const [path, list] of groups) {
+      const name = path === '/' ? 'メインチャット' : (names[path] && M.threadDisplayName(names[path])) || list[0].title || '別の会話';
+      out.push('', `## ${name}`);
+      for (const b of list) out.push(...M.mdMessage(b.user ? '自分' : b.agent || M.otherName(), b.at, texts.get(b.id)));
+    }
+    return M.mdDocument(out);
+  }
+  function digestBar() {
+    const bar = el('div', 'bm-digest');
+    const button = (label, done, run) => {
+      const b = el('button', 'bm-btn', label);
+      b.type = 'button';
+      b.addEventListener('click', async () => {
+        let ok = false;
+        try { ok = await run(await digest()); } catch (e) {}
+        b.textContent = ok ? done : 'できませんでした';
+        clearTimeout(b.__museT);
+        b.__museT = setTimeout(() => { b.textContent = label; }, 1500);
+      });
+      return b;
+    };
+    bar.append(el('span'),
+      button('ファイルに保存', '保存しました', (md) => {
+        const d = new Date(), two = (n) => String(n).padStart(2, '0');
+        M.saveMarkdown(`muse-bookmarks-${M.dayKey(d).replace(/-/g, '')}-${two(d.getHours())}${two(d.getMinutes())}.md`, md);
+        return true;
+      }),
+      button('コピー', 'コピーしました', (md) => M.copyText(md)));
+    return bar;
   }
 
   // ---------- 移動 ----------

@@ -310,6 +310,33 @@ globalThis.MuseHelper = (() => {
       window.postMessage({ source: 'muse-helper', type: 'md-request', id }, location.origin);
     });
   }
+  // ---------- Markdown の書き出し(会話の書き出しと、ブックマークのダイジェストで共有) ----------
+  // 「2026/11/24 14:02」
+  function mdStamp(t) {
+    const d = new Date(t), h = d.getHours(), m = pad(d.getMinutes());
+    const fmt12 = document.documentElement.getAttribute('data-muse-ts-format') === '12';
+    const clock = fmt12 ? `${h % 12 || 12}:${m} ${h < 12 ? 'am' : 'pm'}` : `${pad(h)}:${m}`;
+    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${clock}`;
+  }
+  // 1つの発言(行の配列)。発言の区切りは見出しにしない(返信の中の見出しとぶつかるので)。区切り線と、太字の「名前 — 日時」の行にする。
+  // Muse の部品を埋め込む印([[hatch_widget:…]])は短い注記にする
+  function mdMessage(who, at, text) {
+    const body = String(text || '').replace(/\[\[hatch_([\w-]+):[^\]]*\]\]/g, (_, kind) => `*(${/widget/.test(kind) ? 'スペースなどのカード' : 'Muse の部品'})*`).trim();
+    return ['', '---', '', `**${who}**${at != null ? ` — ${mdStamp(at)}` : ''}`, '', body || '*(本文なし)*'];
+  }
+  // 行の配列を1つの文書にする
+  const mdDocument = (lines) => lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+  // Markdown のファイルとして保存する
+  function saveMarkdown(file, md) {
+    const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = file;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
   // 時間の長さ: 「12秒」「3分20秒」「1時間5分」「2日と3時間」
   function duration(ms) {
     const s = Math.round(ms / 1000);
@@ -638,7 +665,7 @@ globalThis.MuseHelper = (() => {
     HOUR, DAY, WEEK,
     resetDate, forecast, severity, when, projText,
     composerInput, composerLayout, charCount,
-    PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
+    PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, mdStamp, mdMessage, mdDocument, saveMarkdown, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
     FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, threadRowName, threadDisplayName, isThreadPath, everyTick,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)
     fmt12: () => document.documentElement.getAttribute('data-muse-ts-format') === '12',

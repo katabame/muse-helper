@@ -47,12 +47,7 @@ MuseHelper.feature('export', () => {
 
   const el = M.el;
   const panel = () => document.getElementById(ID);
-  const pad = (n) => String(n).padStart(2, '0');
-  function stamp(t) {
-    const d = new Date(t), h = d.getHours(), m = pad(d.getMinutes());
-    const clock = M.fmt12() ? `${h % 12 || 12}:${m} ${h < 12 ? 'am' : 'pm'}` : `${pad(h)}:${m}`;
-    return `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${clock}`;
-  }
+  const stamp = M.mdStamp;
 
   // 開いている会話の名前(メインの会話は「メインチャット」。分からなければタブの名前)
   function chatName() {
@@ -104,13 +99,12 @@ MuseHelper.feature('export', () => {
   }
 
   // ---------- Markdown にする ----------
-  const WIDGET = /\[\[hatch_([\w-]+):[^\]]*\]\]/g;
   async function build() {
     const list = M.messages();
     const texts = await Promise.all(list.map(async (m) => {
       let t = await M.requestMarkdown(m.id);
       if (t == null || !t.trim()) t = M.messageText(m.el, true).replace(/^\S{0,20}メッセージ[:：]\s*/, '');
-      return t.replace(WIDGET, (_, kind) => `*(${/widget/.test(kind) ? 'スペースなどのカード' : 'Muse の部品'})*`).trim();
+      return t;
     }));
     const other = M.otherName();
     const times = list.map((m) => m.at).filter((t) => t != null);
@@ -118,12 +112,8 @@ MuseHelper.feature('export', () => {
     out.push(`- 書き出し日時: ${stamp(Date.now())}`);
     if (other && other !== '相手') out.push(`- 相手: ${other}`);
     out.push(`- メッセージ: ${list.length}件${times.length ? `(${stamp(Math.min(...times))} 〜 ${stamp(Math.max(...times))})` : ''}`);
-    // 発言の区切りは見出しにしない(返信の中の見出しとぶつかるので)。区切り線と、太字の「名前 — 日時」の行にする
-    list.forEach((m, i) => {
-      const who = m.user ? '自分' : other;
-      out.push('', '---', '', `**${who}**${m.at != null ? ` — ${stamp(m.at)}` : ''}`, '', texts[i] || '*(本文なし)*');
-    });
-    return { md: out.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n', count: list.length };
+    list.forEach((m, i) => out.push(...M.mdMessage(m.user ? '自分' : other, m.at, texts[i])));
+    return { md: M.mdDocument(out), count: list.length };
   }
 
   // ---------- パネル ----------
@@ -225,14 +215,7 @@ MuseHelper.feature('export', () => {
     status.textContent = `${count}件のメッセージを書き出しました(${md.length.toLocaleString()}文字)`;
     const file = `${chatName().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 60).trim() || '会話'}-${M.dayKey(Date.now())}.md`;
     save.addEventListener('click', () => {
-      const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = file;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      M.saveMarkdown(file, md);
       status.textContent = `${file} を保存しました`;
     });
     copy.addEventListener('click', async () => {
