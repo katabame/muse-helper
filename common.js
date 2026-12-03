@@ -426,6 +426,9 @@ globalThis.MuseHelper = (() => {
     { key: 'releaseMin', unit: 60000, def: 60, title: '新しい版の確認(GitHub)',
       sub: 'GitHub に新しいリリースがあるかを確認する間隔です。「確認しない」にしても、アップデートの「今すぐ確認」で確認できます',
       choices: [[15, '15分ごと'], [30, '30分ごと'], [60, '1時間ごと'], [180, '3時間ごと'], [360, '6時間ごと'], [720, '12時間ごと'], [1440, '24時間ごと'], [0, '確認しない']] },
+    { key: 'channel', def: 'release', title: 'リリースチャンネル',
+      sub: '「開発版」にすると、まだリリースしていない開発中のコード(GitHub の main)にも更新できます。不具合が残っていることがあります。「リリース版」に戻すと、次に新しいリリースが出たときに更新します',
+      choices: [['release', 'リリース版'], ['main', '開発版(main)']] },
     { key: 'diskSec', unit: 1000, def: 1.5, title: 'インストールしたフォルダの確認',
       sub: 'フォルダを上書きしたあと「再読み込みして更新」が出るまでの間隔です(muse.ai を表示している間。通信はしません)',
       choices: [[1.5, '1.5秒ごと'], [5, '5秒ごと'], [15, '15秒ごと'], [60, '1分ごと'], [300, '5分ごと'], [0, 'ページを開いたときだけ']] },
@@ -489,9 +492,17 @@ globalThis.MuseHelper = (() => {
     return c ? c[1] : '';
   };
 
+  // 更新先の指定(ref)は、リリースのタグ(v1.0.6)か、main のコミット ID(40桁)
+  const isCommit = (ref) => /^[0-9a-f]{40}$/.test(ref || '');
+  const refLabel = (ref) => (isCommit(ref) ? `開発版 ${ref.slice(0, 7)}` : ref);
+
   return {
-    REPO,
-    UPDATE_KEY: 'museUpdate', // { latest, url, etag, checkedAt, error, disk, unpacked }(disk: フォルダのファイルのバージョン)
+    REPO, isCommit, refLabel,
+    // { channel, latest, url, etag, main, checkedAt, error, disk, unpacked, build, rebuilt }
+    // disk: フォルダのファイルのバージョン / build: フォルダのファイルのコミット ID(分からなければ空)/
+    // rebuilt: バージョンは同じでも、フォルダのファイルが動いているものと別のコミットになった /
+    // main: { sha, etag, base, ahead } 開発版の最新のコミットと、入っているもの(base)より何コミット新しいか
+    UPDATE_KEY: 'museUpdate',
     USAGE_KEY: 'museUsageBadge', // { label, used, reset, extra, at }
     PACE_BADGE_KEY: 'museShowPaceInBadge', // false ならオーバーレイに使用ペースの行を出さない(既定は表示)
     DRAFTS_KEY: 'museDrafts', // { [チャットのパス]: { text, at } }
@@ -506,7 +517,7 @@ globalThis.MuseHelper = (() => {
     NOTIFIED_KEY: 'museNotified', // 通知済みの ID(同じ週に同じ通知を繰り返さない)
     NOTIFY_LOW: 20, // 残りがこの % 以下になったら通知
     DEV_MODE_KEY: 'museDevMode', // true なら設定画面に開発者向けツールを出し、Console に museHelper を公開
-    ADVANCED_KEY: 'museAdvanced', // { on, usageMin, releaseMin, diskSec, devSec, features } 上級者モード(on のときだけ間隔の変更と機能のオフが効く。devSec は常に)
+    ADVANCED_KEY: 'museAdvanced', // { on, usageMin, releaseMin, channel, diskSec, devSec, features } 上級者モード(on のときだけ間隔・チャンネルの変更と機能のオフが効く。devSec は常に)
     DEV_RELOAD_KEY: 'museDevReload', // { at, by: 'auto' | 'manual' } 最後に拡張機能を再読み込みした時刻(設定画面の「開発者向け」に出す)
     ADVANCED_OPTIONS, advanced, advancedLabel, FEATURES, feature,
     WHATS_NEW_KEY: 'museWhatsNew', // { from, to } 新しい版にしたあと、まだ見ていない変更点(background.js が更新時に設定し、whatsnew.js が閉じたら消す)
@@ -539,13 +550,14 @@ globalThis.MuseHelper = (() => {
     THREAD_NAMES_KEY: 'museThreadNames', // { [会話のパス]: サイドバーでの名前 } 開いたときに覚える(★の表示用)
     ACTIVITY_KEY: 'museActivity', // { days: { 'YYYY-MM-DD': { sent, recv, sentChars, recvChars } }, ids: [...] } 利用の記録
     API_LATEST: `https://api.github.com/repos/${REPO}/releases/latest`,
+    API_REPO: `https://api.github.com/repos/${REPO}`,
     API_RELEASES: `https://api.github.com/repos/${REPO}/releases?per_page=30`,
     RELEASES_URL: `https://github.com/${REPO}/releases/latest`,
     // その版の zip(Releases の「Source code (zip)」と同じもの)。変更点は更新後に whatsnew.js が表示するので、リリースページを経由しない
     // 自動更新(updater.html)が取りに行く zip(codeload は CORS がないので、拡張機能のページから host_permissions で読む)
-    codeloadUrl: (tag) => `https://codeload.github.com/${REPO}/zip/refs/tags/${encodeURIComponent(tag)}`,
+    codeloadUrl: (ref) => `https://codeload.github.com/${REPO}/zip/${isCommit(ref) ? ref : `refs/tags/${encodeURIComponent(ref)}`}`,
     UPDATER_KEY: 'museUpdater', // { folder: フォルダ名, at } 自動更新で展開するフォルダを選んであるか(フォルダそのものは updater.html の IndexedDB)
-    zipUrl: (tag) => `https://github.com/${REPO}/archive/refs/tags/${encodeURIComponent(tag)}.zip`,
+    zipUrl: (ref) => `https://github.com/${REPO}/archive/${isCommit(ref) ? ref : `refs/tags/${encodeURIComponent(ref)}`}.zip`,
 
     version: () => VERSION,
 
@@ -554,9 +566,20 @@ globalThis.MuseHelper = (() => {
       try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; }
     },
 
-    // フォルダのファイルが今動いている版より新しいか(再読み込みすれば反映できる)
+    // フォルダのファイルが今動いているものより新しいか(再読み込みすれば反映できる)
     diskNewer(u) {
-      return !!(u && u.unpacked && u.disk && this.isNewer(u.disk, this.version()));
+      return !!(u && u.unpacked && u.disk && (u.rebuilt || this.isNewer(u.disk, this.version())));
+    },
+    // フォルダのファイルの表示(「v1.0.6」。バージョンが同じなら「v1.0.5(abc1234)」)
+    diskLabel: (u) => `v${u.disk}` + (u.disk === VERSION && u.build ? `(${u.build.slice(0, 7)})` : ''),
+    // 選んでいるリリースチャンネルの新しい版 { ref, label, note }。なければ null
+    pending(u) {
+      if (!u) return null;
+      if (u.channel === 'main') {
+        const m = u.main;
+        return m && m.ahead > 0 && m.sha !== u.build ? { ref: m.sha, label: refLabel(m.sha), note: `${m.ahead}件の新しいコミット` } : null;
+      }
+      return u.latest && this.isNewer(u.latest, VERSION) ? { ref: u.latest, label: u.latest, note: '変更点は更新後に表示します' } : null;
     },
     // 別の会話へ再読み込みせずに移動する(nav-main.js(MAIN world)に Next.js の画面の切り替えを頼む)。
     // 1秒以内に返事がなければ失敗(false)
@@ -661,7 +684,7 @@ globalThis.MuseHelper = (() => {
 // 拡張機能を削除して入れ直すと chrome.storage は消えるが、同じフォルダのファイルは残るので、入れ直したあとに戻せる
 (() => {
   const M = globalThis.MuseHelper;
-  const UPDATE_BACKUP_KEY = 'museUpdateBackup'; // { from: 更新前の版, at, data, file?: true(フォルダのファイルから読んだ) }
+  const UPDATE_BACKUP_KEY = 'museUpdateBackup'; // { from: 更新前の版, at, data, file?: true(フォルダのファイルから読んだ), reload?: true(下の snapshotForUpdate) }
   const UPDATE_RESTORE_KEY = 'museUpdateRestore'; // { from, to, at, restored: [キー], changed: [キー], install?: true }
   const BACKUP_FILE = 'muse-helper-backup.json';
   // バックアップ(ファイルへの書き出し・更新前の写し)に入れないキー(その環境だけの状態や、一時的な記録)
@@ -692,11 +715,12 @@ globalThis.MuseHelper = (() => {
   };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
-  // 更新の直前に呼ぶ。from は今動いている版
-  async function snapshotForUpdate() {
+  // 更新の直前に呼ぶ。from は今動いている版。
+  // reload: 更新のための再読み込みの直前。開発版のようにバージョンが同じ更新でも、再読み込みのあとに比べる
+  async function snapshotForUpdate(reload) {
     const all = await chrome.storage.local.get(null);
     const data = pick(all);
-    await chrome.storage.local.set({ [UPDATE_BACKUP_KEY]: { from: M.version(), at: Date.now(), data } });
+    await chrome.storage.local.set({ [UPDATE_BACKUP_KEY]: { from: M.version(), at: Date.now(), data, ...(reload ? { reload: true } : {}) } });
     return data;
   }
 
@@ -713,9 +737,13 @@ globalThis.MuseHelper = (() => {
 
   // 更新のあと(onInstalled の reason が 'update')に呼ぶ。prev は更新前の版、cur は今の版
   async function checkAfterUpdate(prev, cur) {
-    if (!prev || !M.isNewer(cur, prev)) return null; // 同じ版の再読み込み(デベロッパーモード)では比べない
     const snap = (await chrome.storage.local.get(UPDATE_BACKUP_KEY))[UPDATE_BACKUP_KEY];
-    if (!snap || snap.from !== prev || !snap.data) return null; // 更新の前に写せていない
+    if (!prev || !snap || snap.from !== prev || !snap.data) return null; // 更新の前に写せていない
+    if (!M.isNewer(cur, prev) && !(cur === prev && snap.reload)) return null; // 更新ではない再読み込み(デベロッパーモード)では比べない
+    if (snap.reload) { // 比べるのは一度だけ
+      const { reload, ...rest } = snap;
+      await chrome.storage.local.set({ [UPDATE_BACKUP_KEY]: rest });
+    }
     const all = await chrome.storage.local.get(null);
     const { missing, changed } = compareBackup(snap.data, all);
     if (missing.length) {

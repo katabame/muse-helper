@@ -175,7 +175,7 @@
         // ストアなどから入れたときは zip をダウンロードする(リンクのまま)
         if (!canAutoUpdate()) return;
         e.preventDefault();
-        try { chrome.runtime.sendMessage({ type: 'museOpenUpdater', tag: update.latest }); } catch (err) {}
+        try { chrome.runtime.sendMessage({ type: 'museOpenUpdater', tag: (MuseHelper.pending(update) || {}).ref }); } catch (err) {}
         return;
       }
       e.preventDefault();
@@ -232,22 +232,23 @@
 
   function renderUpdate() {
     const cur = MuseHelper.version();
+    const next = MuseHelper.pending(update);
     if (MuseHelper.diskNewer(update)) {
       // フォルダのファイルは更新済み: 押すと再読み込みして反映する
-      upd.textContent = `⬆ v${update.disk} に更新 — クリックで再読み込み`;
+      upd.textContent = `⬆ ${MuseHelper.diskLabel(update)} に更新 — クリックで再読み込み`;
       upd.removeAttribute('href');
       upd.title = 'Muse Helper を再読み込みし、muse.ai のタブを読み込み直して新しい版にします';
       upd.style.display = 'block';
-    } else if (update && update.latest && MuseHelper.isNewer(update.latest, cur)) {
-      upd.textContent = autoUpdate() ? `⬆ ${update.latest} があります — クリックで更新`
-        : canAutoUpdate() ? `⬆ ${update.latest} があります — クリックで更新(最初にフォルダを選びます)`
-        : `⬆ ${update.latest} があります — クリックでダウンロード`;
-      upd.href = MuseHelper.zipUrl(update.latest);
+    } else if (next) {
+      upd.textContent = autoUpdate() ? `⬆ ${next.label} があります — クリックで更新`
+        : canAutoUpdate() ? `⬆ ${next.label} があります — クリックで更新(最初にフォルダを選びます)`
+        : `⬆ ${next.label} があります — クリックでダウンロード`;
+      upd.href = MuseHelper.zipUrl(next.ref);
       upd.title = autoUpdate()
-        ? `${update.latest} をダウンロードして「${updater.folder}」に展開し、自動で再読み込みします(現在 v${cur}。変更点は更新後に表示します)`
+        ? `${next.label} をダウンロードして「${updater.folder}」に展開し、自動で再読み込みします(現在 v${cur}。${next.note})`
         : canAutoUpdate()
-        ? `自動更新の画面を開きます(現在 v${cur})。Muse Helper をインストールしたフォルダを一度選ぶと、${update.latest} をダウンロードして展開し、自動で再読み込みします。次からはクリックするだけで更新できます(変更点は更新後に表示します)`
-        : `${update.latest} の zip をダウンロードします(現在 v${cur})`;
+        ? `自動更新の画面を開きます(現在 v${cur})。Muse Helper をインストールしたフォルダを一度選ぶと、${next.label} をダウンロードして展開し、自動で再読み込みします。次からはクリックするだけで更新できます(${next.note})`
+        : `${next.label} の zip をダウンロードします(現在 v${cur})`;
       upd.style.display = 'block';
     } else {
       upd.style.display = 'none';

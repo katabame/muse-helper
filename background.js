@@ -1,4 +1,4 @@
-// GitHub Releases の最新版を1時間ごと(上級者モードで変更可)に確認し、結果を chrome.storage に保存する。
+// GitHub の新しい版(リリース。上級者モードで開発版(main)にもできる)を1時間ごと(変更可)に確認し、結果を chrome.storage に保存する。
 importScripts('common.js');
 const { UPDATE_KEY, API_LATEST, ADVANCED_KEY } = MuseHelper;
 const ALARM = 'museUpdateCheck';
@@ -6,6 +6,16 @@ const DISK_ALARM = 'museDiskCheck'; // フォルダの確認(1分ごと。muse.a
 
 async function check() {
   const prev = (await chrome.storage.local.get(UPDATE_KEY))[UPDATE_KEY] || {};
+  const { channel } = await settings();
+  const next = channel === 'main' ? await checkMain(prev) : await checkRelease(prev);
+  next.channel = channel;
+  next.checkedAt = Date.now();
+  Object.assign(next, await diskState());
+  await chrome.storage.local.set({ [UPDATE_KEY]: next });
+  return next;
+}
+
+async function checkRelease(prev) {
   const headers = { Accept: 'application/vnd.github+json' };
   // ETag 付きの条件付きリクエストにする(304 は API の回数制限に数えられない)
   if (prev.etag) headers['If-None-Match'] = prev.etag;
@@ -25,11 +35,33 @@ async function check() {
   } catch (e) {
     next = { ...prev, error: String((e && e.message) || e) };
   }
-  next.checkedAt = Date.now();
-  next.disk = await diskVersion();
-  next.unpacked = await isUnpacked();
-  await chrome.storage.local.set({ [UPDATE_KEY]: next });
   return next;
+}
+
+// 開発版: main の最新のコミットが、フォルダのファイルのコミット(分からなければ、そのバージョンのタグ)より何コミット新しいか
+async function checkMain(prev) {
+  const old = prev.main || {};
+  const get = (path, etag) => fetch(`${MuseHelper.API_REPO}/${path}`, {
+    headers: { Accept: 'application/vnd.github+json', ...(etag ? { 'If-None-Match': etag } : {}) }, cache: 'no-store',
+  });
+  try {
+    let r = await get('commits/main', old.etag);
+    if (!r.ok && r.status !== 304) throw new Error(`HTTP ${r.status}`);
+    const { sha, etag } = r.status === 304 ? old : { sha: (await r.json()).sha, etag: r.headers.get('ETag') || '' };
+    const build = await diskBuild();
+    const base = build.sha || `v${await diskVersion()}`;
+    let ahead = 0;
+    if (old.sha === sha && old.base === base) ahead = old.ahead; // 前に比べた結果を使う
+    else if (base !== sha) {
+      r = await get(`compare/${base}...${sha}?per_page=1`);
+      // 404: GitHub にないコミット(git で管理していて、まだ push していない)。比べられないので、新しい版はないものとする
+      if (r.ok) ahead = (await r.json()).ahead_by || 0;
+      else if (r.status !== 404) throw new Error(`HTTP ${r.status}`);
+    }
+    return { ...prev, main: { sha, etag, base, ahead }, error: '' };
+  } catch (e) {
+    return { ...prev, error: String((e && e.message) || e) };
+  }
 }
 
 // ---------- 再読み込みして更新(パッケージ化されていない拡張機能) ----------
@@ -41,6 +73,38 @@ async function diskVersion() {
   } catch (e) {
     return null;
   }
+}
+// フォルダのファイルのコミット { sha, git }。GitHub の zip では build.json に入っている(.gitattributes の export-subst)。
+// git clone したフォルダでは置き換わらないので、.git から読む(git: true)。分からなければ sha は空
+async function diskBuild() {
+  const read = async (f) => {
+    try { const r = await fetch(chrome.runtime.getURL(f), { cache: 'no-store' }); return r.ok ? await r.text() : ''; } catch (e) { return ''; }
+  };
+  const { isCommit } = MuseHelper;
+  const text = await read('build.json');
+  const zip = (text.match(/"commit":\s*"([^"]*)"/) || [])[1];
+  if (isCommit(zip)) return { sha: zip, git: false };
+  if (!text) return { sha: '', git: false };
+  const head = (await read('.git/HEAD')).trim();
+  if (isCommit(head)) return { sha: head, git: true };
+  const ref = (head.match(/^ref: (\S+)$/) || [])[1];
+  if (!ref) return { sha: '', git: false };
+  let sha = (await read(`.git/${ref}`)).trim();
+  if (!sha) sha = ((await read('.git/packed-refs')).split('\n').find((l) => l.endsWith(` ${ref}`)) || '').split(' ')[0];
+  return { sha: isCommit(sha) ? sha : '', git: true };
+}
+// 拡張機能が起動したときの build.json のコミット(storage.session)。フォルダのものと違えば、再読み込みで反映できる。
+// git のフォルダでは、コミットするたびに変わるので比べない
+const RUNNING_BUILD_KEY = 'museRunningBuild';
+async function recordBuild() {
+  const b = await diskBuild();
+  try { await chrome.storage.session.set({ [RUNNING_BUILD_KEY]: b.git ? '' : b.sha }); } catch (e) {}
+}
+// フォルダのファイルの状態(museUpdate に入れるもの)
+async function diskState() {
+  const [disk, unpacked, b, s] = await Promise.all([diskVersion(), isUnpacked(), diskBuild(), chrome.storage.session.get(RUNNING_BUILD_KEY)]);
+  const running = s[RUNNING_BUILD_KEY];
+  return { disk, unpacked, build: b.sha, rebuilt: !!(running && b.sha && !b.git && b.sha !== running) };
 }
 // リアクションの絵文字の名前(emoji-ja.json)。一度読んだら使い回す
 let emojiCache = null;
@@ -103,10 +167,12 @@ async function devCheck(intervalMs) {
 // フォルダだけを確認する(muse.ai のタブを表示している間は1.5秒ごと・ページを開いたとき・1分ごと)。変わったときだけ保存する
 // (毎回保存すると、すべてのタブでバッジの描き直しが起きるため)
 async function checkDisk() {
-  const [disk, unpacked] = await Promise.all([diskVersion(), isUnpacked()]);
+  const writing = await updating(); // 自動更新でファイルを書き込んでいる途中の状態は見ない
+  const state = writing ? {} : await diskState();
   const prev = (await chrome.storage.local.get(UPDATE_KEY))[UPDATE_KEY] || {};
-  if (prev.disk === disk && prev.unpacked === unpacked) return prev;
-  const next = { ...prev, disk, unpacked };
+  if (Object.keys(state).every((k) => prev[k] === state[k])) return prev;
+  const { disk } = state;
+  const next = { ...prev, ...state };
   await chrome.storage.local.set({ [UPDATE_KEY]: next });
   // フォルダに新しい版が置かれた(zip の上書き・git pull)。chrome://extensions の ↻ で再読み込みされる前に、設定とデータを写しておく
   if (disk && disk !== prev.disk && MuseHelper.isNewer(disk, chrome.runtime.getManifest().version)) await snapshotIfNewer();
@@ -154,7 +220,9 @@ async function updating() {
 // 拡張機能を再読み込みする(開いている muse.ai のタブは、content.js が古いスクリプトになったことに気づいて読み込み直す)
 async function reloadSelf(by, sender) {
   await recordReload(by === 'update' ? 'update' : 'manual');
-  await snapshotIfNewer();
+  // 更新のための再読み込み(開発版ではバージョンが同じこともある)なら、必ず設定とデータを写す
+  if (by === 'update' || (await diskState()).rebuilt) await MuseHelper.snapshotForUpdate(true).catch(() => {});
+  else await snapshotIfNewer();
   // 自動更新のあと: 再読み込みすると自動更新のウィンドウは中のページだけが消えて(about:blank)残るので、先に閉じる。
   // 閉じるのは、updater.html から頼まれ、そのページがこちらで開いたポップアップ(タブ1つ)にあるときだけ
   if (by === 'update' && sender && sender.tab && (sender.url || '').startsWith(chrome.runtime.getURL('updater.html'))) {
@@ -195,6 +263,7 @@ async function applyAlarms() {
 }
 
 async function schedule() {
+  await recordBuild();
   const a = await applyAlarms();
   if (a.releaseMin) check();
   scheduleReset();
@@ -246,7 +315,11 @@ function releaseNotes(from, to) {
 }
 chrome.runtime.onStartup.addListener(schedule); // Chrome 起動時
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && changes[ADVANCED_KEY]) applyAlarms();
+  if (area !== 'local' || !changes[ADVANCED_KEY]) return;
+  applyAlarms();
+  // リリースチャンネルを変えたら、すぐに確認する
+  const { oldValue, newValue } = changes[ADVANCED_KEY];
+  if (MuseHelper.advanced(oldValue).channel !== MuseHelper.advanced(newValue).channel) check();
 });
 chrome.alarms.onAlarm.addListener((a) => {
   if (a.name === ALARM) check();

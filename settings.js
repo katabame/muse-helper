@@ -1203,7 +1203,7 @@
       op.value = String(v);
       sel.appendChild(op);
     }
-    sel.addEventListener('change', () => saveAdvanced({ ...adv, [o.key]: Number(sel.value) }));
+    sel.addEventListener('change', () => saveAdvanced({ ...adv, [o.key]: o.choices.find(([v]) => String(v) === sel.value)[0] }));
     r.appendChild(sel);
     return r;
   }
@@ -1310,7 +1310,7 @@
     wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '上級者向け'));
     const card = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
     card.appendChild(switchRow('muse-helper-adv-toggle', '上級者モード',
-      '使用率の自動取得や更新の確認の間隔の変更と、機能ごとのオン/オフができるようにします。オフにすると、選んだ値は残したまま既定(間隔は既定値・機能はすべてオン)に戻ります',
+      '使用率の自動取得や更新の確認の間隔・リリースチャンネルの変更と、機能ごとのオン/オフができるようにします。オフにすると、選んだ値は残したまま既定(間隔は既定値・リリース版・機能はすべてオン)に戻ります',
       () => saveAdvanced({ ...adv, on: !adv.on })));
     // 機能のオン/オフを変えたら、ページの再読み込みで反映する(上級者モードのオン/オフで変わったときも)
     const reloadRow = actionRow('muse-helper-feat-reload', 'button', 'ページを再読み込みして反映', '機能のオン/オフは、muse.ai のページを読み込み直すと反映されます(入力中の文章は残ります)', () => {
@@ -1366,8 +1366,8 @@
     const sub = pane.querySelector('.muse-helper-adv-reset .text-caption-1');
     const changed = MuseHelper.ADVANCED_OPTIONS.filter((o) => !o.dev && cur[o.key] !== def[o.key]).length;
     const off = Object.keys(cur.features).length;
-    if (sub) sub.textContent = [changed ? `${changed} 項目の間隔を既定から変更` : '', off ? `${off} 個の機能をオフ` : ''].filter(Boolean).join('・') ||
-      'すべて既定です(既定の間隔・すべての機能がオン)';
+    if (sub) sub.textContent = [changed ? `${changed} 項目を既定から変更` : '', off ? `${off} 個の機能をオフ` : ''].filter(Boolean).join('・') ||
+      'すべて既定です(既定の間隔・リリース版・すべての機能がオン)';
     pane.querySelectorAll('.muse-helper-feature').forEach((r) => {
       r.setAttribute('aria-checked', String(cur.features[r.dataset.feature] !== false));
     });
@@ -1515,7 +1515,7 @@
 
     // 自動更新: 新しい版をダウンロードしてフォルダに展開し、再読み込みする(updater.html)
     const openUpdater = (t) => { try { chrome.runtime.sendMessage({ type: 'museOpenUpdater', tag: t || '' }); } catch (e) {} };
-    const auto = actionRow('muse-helper-upd-auto', 'button', '更新', '', () => { if (update && update.latest) openUpdater(update.latest); });
+    const auto = actionRow('muse-helper-upd-auto', 'button', '更新', '', () => { const n = MuseHelper.pending(update); if (n) openUpdater(n.ref); });
     auto.querySelector('.text-subheadline').style.color = '#2a78d6';
     const autoDivider = divider();
     autoDivider.classList.add('muse-helper-upd-auto-divider');
@@ -1542,9 +1542,11 @@
     if (!status) return;
     const cur = MuseHelper.version();
     const u = update;
-    const has = !!(u && u.latest && MuseHelper.isNewer(u.latest, cur));
+    const has = MuseHelper.pending(u);
+    const main = !!(u && u.channel === 'main');
 
-    if (has) status.textContent = `${u.latest} があります(現在 v${cur})`;
+    if (has) status.textContent = `${has.label} があります(現在 v${cur}${main ? `・${has.note}` : ''})`;
+    else if (main) status.textContent = `v${cur}${u.build ? `(${u.build.slice(0, 7)})` : ''}` + (u.main ? '(開発版の最新です)' : '(確認できませんでした)');
     else if (u && u.error && !u.latest) status.textContent = `v${cur}(確認できませんでした)`;
     else if (u && u.checkedAt && !u.latest) status.textContent = `v${cur}(リリースはまだありません)`;
     else if (u && u.latest) status.textContent = `v${cur}(最新です)`;
@@ -1556,16 +1558,16 @@
     checked.textContent = parts.join(' ・ ') || 'まだ確認していません';
 
     const disk = MuseHelper.diskNewer(u);
-    if (disk) status.textContent = `v${u.disk} に更新できます(現在 v${cur})`;
+    if (disk) status.textContent = `${MuseHelper.diskLabel(u)} に更新できます(現在 v${cur})`;
     const reload = pane.querySelector('.muse-helper-upd-reload');
     if (reload) {
       reload.style.display = disk ? '' : 'none';
       pane.querySelector('.muse-helper-upd-reload-divider').style.display = disk ? '' : 'none';
-      if (disk) reload.querySelector('.text-subheadline').textContent = `再読み込みして v${u.disk} に更新`;
+      if (disk) reload.querySelector('.text-subheadline').textContent = `再読み込みして ${MuseHelper.diskLabel(u)} に更新`;
     }
     if (has) {
-      link.href = MuseHelper.zipUrl(u.latest);
-      link.querySelector('.text-subheadline').textContent = `${u.latest} をダウンロード(zip)`;
+      link.href = MuseHelper.zipUrl(has.ref);
+      link.querySelector('.text-subheadline').textContent = `${has.label} をダウンロード(zip)`;
     }
     // フォルダから読み込んだ拡張機能なら「更新」(自動更新のフォルダが未設定なら、更新の画面で選んでもらう)。
     // zip のダウンロードは、フォルダが未設定のときも別の方法として残す(git で管理しているフォルダなど)
@@ -1578,9 +1580,9 @@
       autoRow.style.display = has && !disk && canAuto ? '' : 'none';
       pane.querySelector('.muse-helper-upd-auto-divider').style.display = has && !disk && canAuto ? '' : 'none';
       if (has && canAuto) {
-        autoRow.querySelector('.text-subheadline').textContent = `${u.latest} に更新`;
+        autoRow.querySelector('.text-subheadline').textContent = `${has.label} に更新`;
         autoRow.querySelector('.text-caption-1').textContent = auto
-          ? `ダウンロードして「${updater.folder}」に展開し、自動で再読み込みします。変更点は更新後に表示します`
+          ? `ダウンロードして「${updater.folder}」に展開し、自動で再読み込みします。${has.note}`
           : '最初に Muse Helper をインストールしたフォルダを選ぶと、ダウンロード・展開・再読み込みまで自動で行います。次からはボタンを押すだけで更新できます';
       }
     }
@@ -1600,9 +1602,9 @@
         : '未設定 — Muse Helper をインストールしたフォルダを一度選んでおくと、新しい版が出たときにボタン1つで更新できます(git で管理しているフォルダは除く)';
     }
     const linkSub = link.querySelector('.text-caption-1');
-    if (linkSub) linkSub.textContent = u && u.unpacked
-      ? '展開してインストールしたフォルダに上書きすると(git pull でも可)、数秒でここに「再読み込みして更新」が出ます。変更点は更新後に表示します'
-      : '展開して読み込み直すと更新できます。変更点は更新後に表示します';
+    if (linkSub) linkSub.textContent = (u && u.unpacked
+      ? '展開してインストールしたフォルダに上書きすると(git pull でも可)、数秒でここに「再読み込みして更新」が出ます'
+      : '展開して読み込み直すと更新できます') + (has ? `。${has.note}` : '');
     btnTitle.textContent = checking ? '確認中…' : '今すぐ確認';
     // 確認の間隔(上級者モードで変えていればその値)
     const a = MuseHelper.advanced(adv), L = MuseHelper.advancedLabel;

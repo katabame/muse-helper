@@ -11,12 +11,13 @@
 //     書き込みの途中でウィンドウを閉じようとしたら確かめる
 //   - 書き込む前に、設定とデータを拡張機能の中(museUpdateBackup)とフォルダ(muse-helper-backup.json)に写す(common.js の「更新の前後のバックアップ」)
 //   - 新しい版にないファイルは消さない(利用者が置いたファイルを消さないように。古いファイルが残っても動きには影響しない)
-// - ?tag=v0.9.1 で開くと、その版に更新する(書き込みの許可が残っていれば、すぐに始める)。tag がなければフォルダの設定だけ
+// - ?tag=v0.9.1(開発版は main のコミット ID)で開くと、その版に更新する(書き込みの許可が残っていれば、すぐに始める)。tag がなければフォルダの設定だけ
 (() => {
   'use strict';
   const M = MuseHelper;
   const $ = (id) => document.getElementById(id);
   const tag = new URLSearchParams(location.search).get('tag') || '';
+  const label = M.refLabel(tag); // 表示用
   const DB = 'muse-helper-updater', STORE = 'kv', HANDLE = 'folder';
 
   // ---------- IndexedDB(フォルダの handle は chrome.storage に入れられないので) ----------
@@ -62,7 +63,7 @@
     $('pick').textContent = handle ? 'フォルダを選び直す' : 'フォルダを選ぶ';
     $('update').hidden = !tag || !handle || stale;
     $('update').disabled = busy;
-    $('update').textContent = `${tag} に更新する`;
+    $('update').textContent = `${label} に更新する`;
     // 更新するときにフォルダが未設定なら、フォルダを選ばずに zip で更新する方法も示す
     $('alt').hidden = !tag || !!handle || stale;
   }
@@ -215,7 +216,7 @@
       const bad = await checkFolder(handle);
       if (bad) { status(bad, 'bad'); return; }
 
-      status(`${tag} をダウンロードしています…`);
+      status(`${label} をダウンロードしています…`);
       progress(0);
       // 通信の失敗と、サーバー側の一時的な失敗(5xx・429)はやり直す。見つからない(404 など)はやり直さない
       const buf = await retry('ダウンロード', async () => {
@@ -233,7 +234,9 @@
       let next = null;
       try { next = JSON.parse(new TextDecoder().decode(mf.data)); } catch (e) {}
       if (!next || next.name !== 'Muse Helper') throw new Error('ダウンロードした zip は Muse Helper ではありません');
-      if (next.version !== tag.replace(/^v/i, '')) throw new Error(`ダウンロードした zip の版(${next.version})が ${tag} と違います`);
+      if (M.isCommit(tag)) {
+        if (M.isNewer(M.version(), next.version)) throw new Error(`ダウンロードした開発版(v${next.version})は、今の版より古いものです`);
+      } else if (next.version !== tag.replace(/^v/i, '')) throw new Error(`ダウンロードした zip の版(${next.version})が ${tag} と違います`);
 
       // 更新の前に、設定とデータを写す(拡張機能の中と、フォルダの muse-helper-backup.json)。
       // フォルダのファイルは、拡張機能を削除して入れ直したときに戻すためのもの。書けなくても更新は続ける
@@ -245,11 +248,12 @@
         backupNote = `(設定とデータのバックアップをフォルダに書けませんでした: ${(e && e.message) || e})`;
       }
 
-      // 書き込み(manifest.json は最後)
+      // 書き込み(build.json と manifest.json は最後。途中で失敗したときに、新しい版が入ったと判断されないように)
       writing = true;
       await send({ type: 'museUpdating', on: true });
       let marked = Date.now();
-      const order = files.filter((f) => f !== mf).concat(mf);
+      const bf = files.filter((f) => f.path === 'build.json');
+      const order = files.filter((f) => f !== mf && !bf.includes(f)).concat(bf, mf);
       for (let i = 0; i < order.length; i++) {
         status(`書き込んでいます… ${i + 1} / ${order.length}`);
         progress((i + 1) / order.length);
@@ -263,7 +267,7 @@
         // やり直しで長くかかっても、自動の再読み込みを止めたままにする(museUpdating は2分で切れる)
         if (Date.now() - marked > 30000) { marked = Date.now(); await send({ type: 'museUpdating', on: true }); }
       }
-      status(`${tag} に更新しました。再読み込みしています…${backupNote}`, 'good');
+      status(`${label} に更新しました。再読み込みしています…${backupNote}`, 'good');
       // 再読み込みすると、このページは閉じ、muse.ai のタブは読み込み直されて変更点が表示される
       await send({ type: 'museUpdating', on: false });
       writing = false;
@@ -290,7 +294,7 @@
     const cur = M.version();
     if (tag) $('zip').href = M.zipUrl(tag);
     if (tag) {
-      $('title').textContent = `Muse Helper を ${tag} に更新`;
+      $('title').textContent = `Muse Helper を ${label} に更新`;
       $('lead').textContent = `現在の版は v${cur} です。zip をダウンロードしてフォルダに展開し、自動で再読み込みします。`;
     } else {
       $('title').textContent = '自動更新の設定';
@@ -302,7 +306,10 @@
       if (tag) status('まず、Muse Helper をインストールしたフォルダを選んでください。一度選んでおくと、次からはバッジや設定画面のボタンを押すだけで更新できます。');
       return;
     }
-    if (tag && !M.isNewer(tag, cur)) { stale = true; render(); status(`${tag} は今の版(v${cur})より新しくありません。`); return; }
+    if (M.isCommit(tag)) {
+      const b = await fetch(chrome.runtime.getURL('build.json'), { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
+      if (b && b.commit === tag) { stale = true; render(); status(`${label} はすでに入っています。`); return; }
+    } else if (tag && !M.isNewer(tag, cur)) { stale = true; render(); status(`${tag} は今の版(v${cur})より新しくありません。`); return; }
     // 書き込みの許可が残っていれば、すぐに始める(残っていなければ「更新する」を押して許可してもらう)
     if (tag && (await permitted(handle, false))) run(false);
     else if (tag) status('「更新する」を押すと、フォルダへの書き込みの許可を確認してから更新します。');
