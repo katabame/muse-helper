@@ -123,6 +123,7 @@ MuseHelper.feature('bookmarks', () => {
   const pencil = () => M.icon('M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', { strokeWidth: 1.8 });
   const cross = () => M.icon(M.ICON_CROSS);
   const docIcon = () => M.icon('M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5', { strokeWidth: 1.7 });
+  const reuseIcon = () => M.icon('M5 4h14v12H5zM8 8h8M8 12h5M12 16v5M9.5 18.5h5', { strokeWidth: 1.7 });
   const el = M.el;
 
   // ---------- 本文の保存(書式つき) ----------
@@ -769,6 +770,20 @@ MuseHelper.feature('bookmarks', () => {
         full.addEventListener('click', () => view(b.id, ''));
         const actions = el('div', 'bm-actions');
         actions.append(full, edit, del);
+        // 自分の発言は、定型文の追加のフォーム(設定画面)に入れて登録できる
+        if (b.user && M.snippets) {
+          const reuse = el('button', 'bm-del');
+          reuse.type = 'button';
+          reuse.setAttribute('aria-label', '定型文にする');
+          reuse.title = '定型文にする';
+          reuse.appendChild(reuseIcon());
+          reuse.addEventListener('click', async () => {
+            const text = (await markdownOf(b.id)).trim();
+            hide();
+            M.newSnippet({ title: text.split('\n')[0].trim().slice(0, 40), text });
+          });
+          actions.prepend(reuse);
+        }
         row.append(go, actions);
         body.appendChild(row);
       }

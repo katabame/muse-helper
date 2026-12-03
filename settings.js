@@ -60,6 +60,7 @@
   const prefValue = (k, v) => (typeof v === 'boolean' ? v : PREF_DEFAULTS[k]);
   let snippets = []; // 定型文 [{ id, title, text }]
   let snippetEditing = null; // 編集中の定型文の ID('new' は追加)
+  let snippetPreset = null; // 追加のフォームに最初から入れておく内容 { title, text }(ブックマークから作るとき)
   let snippetConfirm = { id: null, until: 0 }; // 削除の確認待ち
   let activity = null; // 利用の記録 { days: { 'YYYY-MM-DD': { sent, recv, sentChars, recvChars } } }
   let pendingImport = null; // 読み込み待ちのバックアップ { name, data, exportedAt }
@@ -780,18 +781,23 @@
   }
 
   function snippetForm(sn) {
+    const init = sn || snippetPreset || { title: '', text: '' };
     const f = el('div', 'flex flex-col gap-2 px-3 py-2');
     const title = el('input', 'muse-helper-field');
     title.type = 'text';
     title.maxLength = 60;
     title.placeholder = '名前(例: 要約のお願い)';
     title.setAttribute('aria-label', '定型文の名前');
-    title.value = sn ? sn.title : '';
+    title.value = init.title;
     const text = el('textarea', 'muse-helper-field');
     text.placeholder = '挿入する文章(例: 次の文章を要約してください。\n\n{選択中の文字}{カーソル})';
     text.setAttribute('aria-label', '挿入する文章');
-    text.value = sn ? sn.text : '';
+    text.value = init.text;
     const btns = el('div', 'flex gap-2 justify-end');
+    const cursor = el('button', 'muse-helper-btn', '{カーソル} を入れる');
+    cursor.type = 'button';
+    cursor.title = '文章のカーソル位置に {カーソル} を入れます';
+    cursor.addEventListener('click', () => MuseHelper.insertText(text, '{カーソル}'));
     const cancel = el('button', 'muse-helper-btn', 'キャンセル');
     const ok = el('button', 'muse-helper-btn primary', '保存');
     cancel.type = ok.type = 'button';
@@ -803,7 +809,7 @@
       if (sn) saveSnippets(snippets.map((x) => (x.id === sn.id ? { ...x, ...v } : x)));
       else saveSnippets([...snippets, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...v }]);
     });
-    btns.append(cancel, ok);
+    btns.append(cursor, cancel, ok);
     const hint = el('div', 'text-caption-1 text-text-secondary',
       '{日付} {時刻} {曜日} {選択中の文字} {クリップボード} は挿入するときに中身に置き換わります。{カーソル} の位置にカーソルを置きます');
     f.append(title, text, hint, btns);
@@ -815,7 +821,7 @@
     const card = pane.querySelector('.muse-helper-snippets');
     if (!card) return;
     const confirming = snippetConfirm.until > Date.now() ? snippetConfirm.id : null;
-    const sig = JSON.stringify([snippets, snippetEditing, confirming]);
+    const sig = JSON.stringify([snippets, snippetEditing, snippetPreset, confirming]);
     if (card.dataset.sig === sig) return; // 入力中に作り直さない
     card.dataset.sig = sig;
     card.textContent = '';
@@ -849,10 +855,23 @@
       card.appendChild(actionRow('muse-helper-snippet-add', 'button', '定型文を追加',
         `会話の画面で ${keyText('snippet')} を押すと一覧が出て、選ぶと入力欄に挿入します`, () => {
           snippetEditing = 'new';
+          snippetPreset = null;
           syncAll(syncSnippets);
         }));
     }
   }
+
+  // ブックマーク(bookmarks.js)から: 設定画面を開き、内容を入れた追加のフォームを出す。同じ文章の定型文があれば、その編集を開く
+  MuseHelper.newSnippet = async (preset) => {
+    const same = snippets.find((x) => x.text.trim() === preset.text.trim());
+    snippetEditing = same ? same.id : 'new';
+    snippetPreset = same ? null : preset;
+    if (!(await MuseHelper.openSettings())) return;
+    syncAll(syncSnippets);
+    const s = findSettings();
+    const form = s && s.right.querySelector('.muse-helper-snippets textarea');
+    if (form) setTimeout(() => form.scrollIntoView({ block: 'center' }), 50);
+  };
 
   // ---------- バックアップ ----------
   // muse で始まるキーをまとめて JSON に。アップデート確認の結果と通知済みの記録などは含めない(common.js の backupKey)
