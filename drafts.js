@@ -407,6 +407,8 @@
     open: openDraft,
     remove: (path) => deleteDraft(path, false),
     forget: (path, text) => forget(path, text),
+    // この会話の下書きを「以前の下書き」に残す(prompts.js が入力欄に別の文章を入れる前)
+    keepCurrent: (ok) => { const d = drafts[chatKey()]; if (enabled && d && d.text && ok(d.text)) keep(chatKey(), d.text); },
   };
 
   // ---------- 起動 ----------

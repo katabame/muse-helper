@@ -1,6 +1,6 @@
 // コマンドパレット(isolated world)。1つの入力欄から、会話・ブックマーク・定型文・下書き・コマンドをまとめて探し、その場で移動・挿入・実行する。
 // - 開き方: Alt+K(設定で変更可。keys.js が MuseHelper.palette.toggle を呼ぶ)
-// - データは持たず、各機能の入口(MuseHelper.bookmarks / snippets / drafts)と、ブックマーク機能が覚えた会話の名前(museThreadNames)を読む。
+// - データは持たず、各機能の入口(MuseHelper.bookmarks / snippets / drafts / prompts)と、ブックマーク機能が覚えた会話の名前(museThreadNames)を読む。
 //   機能ごとのオン/オフ(上級者モード)でオフにした機能は、その種類ごと出さない
 // - 会話は、開いたことがあって名前を覚えた会話と、サイドバーに出ている会話(サイドバーを開いているとき。並びは Muse の並び)
 // - 下書きは、今の下書きと「以前の下書き」(送信以外で消えたもの)の両方
@@ -25,7 +25,8 @@ MuseHelper.feature('palette', () => {
     bookmark: { label: '★', section: 'ブックマーク', order: 1, kw: 'ブックマーク ぶっくまーく ほし bookmark' },
     snippet: { label: '定型文', section: '定型文', order: 2, kw: '定型文 ていけいぶん てんぷれーと snippet template' },
     draft: { label: '下書き', section: '下書き', order: 3, kw: '下書き したがき draft' },
-    cmd: { label: 'コマンド', section: 'コマンド', order: 4, kw: 'コマンド こまんど command' },
+    prompt: { label: '履歴', section: '送信履歴', order: 4, kw: '送信履歴 そうしんりれき ぷろんぷと history prompt' },
+    cmd: { label: 'コマンド', section: 'コマンド', order: 5, kw: 'コマンド こまんど command' },
   };
 
   let names = {}; // { [会話のパス]: サイドバーでの名前 }
@@ -130,6 +131,15 @@ MuseHelper.feature('palette', () => {
     }));
   }
 
+  // 送信したプロンプト(新しい順)。会話の名前か「この会話」でも絞り込める
+  function prompts() {
+    if (!M.prompts) return [];
+    return M.prompts.list().map((p) => ({
+      kind: 'prompt', key: `ph:${p.at}`, title: oneLine(p.text), sub: `${here(p.chatPath) ? 'この会話' : chatName(p.chatPath)} ・ ${M.ago(Date.now() - p.at)}`,
+      body: `${p.text}\n${chatName(p.chatPath)}`, kw: here(p.chatPath) ? 'この会話 このかいわ' : '', text: p.text,
+    }));
+  }
+
   // コマンド: 使える機能のものだけ。kw は読み・別名、key はショートカットの id(あれば補足にキーを出す)
   const keyText = (id) => {
     if (!id || !M.keys || !M.keys.enabled()) return '';
@@ -203,7 +213,7 @@ MuseHelper.feature('palette', () => {
 
   // 表示する内容: [{ section?: 見出し } | { item } | { more: 文字 }]
   function build(q) {
-    const groups = [chats(), bookmarks(), snippets(), drafts(), commands()];
+    const groups = [chats(), bookmarks(), snippets(), drafts(), prompts(), commands()];
     const rows = [];
     if (!q) {
       // 最近選んだもの(今も候補にあるもの)を先に。ほかの見出しには重ねて出さない
@@ -298,8 +308,8 @@ MuseHelper.feature('palette', () => {
     p.setAttribute('aria-label', 'コマンドパレット');
     const input = el('input', 'pl-q');
     input.type = 'text';
-    input.placeholder = '会話・ブックマーク・定型文・下書き・コマンドを検索';
-    input.setAttribute('aria-label', '会話・ブックマーク・定型文・下書き・コマンドを検索');
+    input.placeholder = '会話・ブックマーク・定型文・下書き・送信履歴・コマンドを検索';
+    input.setAttribute('aria-label', '会話・ブックマーク・定型文・下書き・送信履歴・コマンドを検索');
     input.setAttribute('role', 'combobox');
     input.setAttribute('aria-expanded', 'true');
     input.setAttribute('aria-controls', `${ID}-list`);
@@ -369,6 +379,8 @@ MuseHelper.feature('palette', () => {
       if (M.bookmarks && M.bookmarks.jump) M.bookmarks.jump(it.id);
     } else if (it.kind === 'snippet') {
       if (M.snippets && M.snippets.insert) M.snippets.insert(it.snippet);
+    } else if (it.kind === 'prompt') {
+      if (M.prompts) M.prompts.insert(it.text);
     } else if (it.kind === 'draft') {
       if (M.drafts) M.drafts.open(it.path, it.text, it.old); // 以前の下書きから戻したものは、以前の下書きからは消える
     }
@@ -385,7 +397,7 @@ MuseHelper.feature('palette', () => {
       if (area !== 'local') return;
       if (changes[M.THREAD_NAMES_KEY]) names = changes[M.THREAD_NAMES_KEY].newValue || {};
       if (changes[M.PALETTE_RECENT_KEY]) recent = changes[M.PALETTE_RECENT_KEY].newValue || {};
-      if (panel() && (changes[M.THREAD_NAMES_KEY] || changes[M.BOOKMARKS_KEY] || changes[M.SNIPPETS_KEY] || changes[M.DRAFTS_KEY] || changes[M.DRAFT_HISTORY_KEY])) setTimeout(render, 0);
+      if (panel() && (changes[M.THREAD_NAMES_KEY] || changes[M.BOOKMARKS_KEY] || changes[M.SNIPPETS_KEY] || changes[M.DRAFTS_KEY] || changes[M.DRAFT_HISTORY_KEY] || changes[M.PROMPTS_KEY])) setTimeout(render, 0);
     });
   } catch (e) {}
 });

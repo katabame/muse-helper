@@ -46,6 +46,7 @@
     [MuseHelper.ASSISTANT_LEFT_KEY]: false,
     [MuseHelper.SIDEBAR_BADGE_KEY]: true,
     [MuseHelper.BOOKMARK_AUTOLOAD_KEY]: true,
+    [MuseHelper.PROMPTS_ENABLED_KEY]: true,
   };
   let chatWidth = 'default'; // 本文の幅
   let fontScale = 100; // 文字の大きさ(%)
@@ -64,6 +65,8 @@
   let pendingImport = null; // 読み込み待ちのバックアップ { name, data, exportedAt }
   let backupStatus = '';
   let bookmarkCount = 0;
+  let promptCount = 0; // 送信履歴の件数
+  let confirmPromptsUntil = 0; // 送信履歴の消去の確認待ち
 
   // ---------- スタイル ----------
   const style = document.createElement('style');
@@ -273,6 +276,7 @@
 
     body.appendChild(buildNotifySection());
     body.appendChild(buildDraftsSection());
+    body.appendChild(buildPromptsSection());
     body.appendChild(buildBackupSection());
     body.appendChild(buildUpdateSection());
     body.appendChild(buildAdvancedSection());
@@ -1085,6 +1089,43 @@
     clear.style.cursor = n ? 'pointer' : 'default';
   }
 
+  // ---------- 送信履歴 ----------
+  function buildPromptsSection() {
+    const wrap = el('div', 'space-y-1.5');
+    wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '送信履歴'));
+    const card = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
+    card.appendChild(prefSwitch(MuseHelper.PROMPTS_ENABLED_KEY, '送信したプロンプトを記録',
+      `入力欄が空のときに ↑ を押すか、コマンドパレット(${keyText('palette')})で呼び出せます。この端末の中だけに保存し、バックアップには入れません`));
+    card.appendChild(divider());
+    card.appendChild(actionRow('muse-helper-prompts-clear', 'button', '送信履歴をすべて消去', '', () => {
+      if (!promptCount) return;
+      if (Date.now() > confirmPromptsUntil) { // 誤操作防止(下書きの削除と同じ)
+        confirmPromptsUntil = Date.now() + 3000;
+        syncAll(syncPrompts);
+        setTimeout(() => syncAll(syncPrompts), 3100);
+        return;
+      }
+      confirmPromptsUntil = 0;
+      promptCount = 0;
+      try { chrome.storage.local.remove(MuseHelper.PROMPTS_KEY); } catch (e) {}
+      syncAll(syncPrompts);
+    }));
+    wrap.appendChild(card);
+    return wrap;
+  }
+
+  function syncPrompts(pane) {
+    const clear = pane.querySelector('.muse-helper-prompts-clear');
+    if (!clear) return;
+    const n = promptCount, confirming = Date.now() <= confirmPromptsUntil;
+    const title = clear.querySelector('.text-subheadline');
+    title.textContent = confirming ? 'もう一度押すと消去します' : '送信履歴をすべて消去';
+    title.style.color = n ? MuseHelper.SEVERITY_COLOR[2] : '';
+    clear.querySelector('.text-caption-1').textContent = !n ? '送信履歴はありません' : confirming ? '3秒以内に押してください' : `${n}件の履歴を消去します`;
+    clear.style.opacity = n ? '' : '.5';
+    clear.style.cursor = n ? 'pointer' : 'default';
+  }
+
   // ---------- 開発者向け ----------
   // devtools-main.js(MAIN world)のコマンドを呼ぶ
   let devSeq = 0;
@@ -1137,6 +1178,8 @@
         for (const [k, v] of Object.entries(all || {})) {
           if (k === MuseHelper.DRAFTS_KEY && v && typeof v === 'object') {
             out[k] = Object.fromEntries(Object.entries(v).map(([p, d]) => [maskIds(p), { chars: (d && d.text || '').length, at: d && new Date(d.at).toLocaleString() }]));
+          } else if (k === MuseHelper.PROMPTS_KEY && Array.isArray(v)) {
+            out[k] = { count: v.length };
           } else if (k === MuseHelper.HISTORY_KEY && Array.isArray(v)) {
             out[k] = { count: v.length, first: v[0], last: v[v.length - 1] };
           } else {
@@ -1310,7 +1353,7 @@
     wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '上級者向け'));
     const card = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
     card.appendChild(switchRow('muse-helper-adv-toggle', '上級者モード',
-      '使用率の自動取得や更新の確認の間隔・リリースチャンネルの変更と、機能ごとのオン/オフができるようにします。オフにすると、選んだ値は残したまま既定(間隔は既定値・リリース版・機能はすべてオン)に戻ります',
+      '使用率の自動取得や更新の確認の間隔・リリースチャンネル・送信履歴の件数の変更と、機能ごとのオン/オフができるようにします。オフにすると、選んだ値は残したまま既定(間隔は既定値・リリース版・機能はすべてオン)に戻ります',
       () => saveAdvanced({ ...adv, on: !adv.on })));
     // 機能のオン/オフを変えたら、ページの再読み込みで反映する(上級者モードのオン/オフで変わったときも)
     const reloadRow = actionRow('muse-helper-feat-reload', 'button', 'ページを再読み込みして反映', '機能のオン/オフは、muse.ai のページを読み込み直すと反映されます(入力中の文章は残ります)', () => {
@@ -1621,6 +1664,7 @@
     syncUpdate(pane);
     syncPace(pane);
     syncDrafts(pane);
+    syncPrompts(pane);
     syncPrefs(pane);
     syncBookmarks(pane);
     syncStats(pane);
@@ -1750,7 +1794,8 @@
   try {
     chrome.storage.local.get([TS_FMT_KEY, TS_MODE_KEY, MuseHelper.UPDATE_KEY, MuseHelper.USAGE_KEY, MuseHelper.HISTORY_KEY, MuseHelper.PACE_BADGE_KEY,
       MuseHelper.DRAFTS_KEY, MuseHelper.DRAFTS_ENABLED_KEY, MuseHelper.DEV_MODE_KEY, MuseHelper.ADVANCED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.SEND_KEY_KEY, MuseHelper.BOOKMARKS_KEY, MuseHelper.SNIPPETS_KEY, MuseHelper.ACTIVITY_KEY, MuseHelper.CHAT_WIDTH_KEY, MuseHelper.FONT_SCALE_KEY,
-      MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.UPDATER_KEY, ...Object.keys(prefs)], (v) => {
+      MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.UPDATER_KEY, MuseHelper.PROMPTS_KEY, ...Object.keys(prefs)], (v) => {
+      promptCount = ((v && v[MuseHelper.PROMPTS_KEY]) || []).length;
       applyLayoutValues(v || {});
       bookmarkCount = Object.keys((v && v[MuseHelper.BOOKMARKS_KEY]) || {}).length;
       for (const k of Object.keys(prefs)) prefs[k] = prefValue(k, v && v[k]);
@@ -1785,6 +1830,10 @@
         for (const k of lk) if (changes[k]) v[k] = changes[k].newValue;
         applyLayoutValues(v, true);
         syncAll(syncPane);
+      }
+      if (area === 'local' && changes[MuseHelper.PROMPTS_KEY]) {
+        promptCount = (changes[MuseHelper.PROMPTS_KEY].newValue || []).length;
+        syncAll(syncPrompts);
       }
       if (area === 'local' && changes[MuseHelper.SNIPPETS_KEY]) {
         snippets = changes[MuseHelper.SNIPPETS_KEY].newValue || [];

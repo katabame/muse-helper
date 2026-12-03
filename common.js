@@ -432,6 +432,9 @@ globalThis.MuseHelper = (() => {
     { key: 'diskSec', unit: 1000, def: 1.5, title: 'インストールしたフォルダの確認',
       sub: 'フォルダを上書きしたあと「再読み込みして更新」が出るまでの間隔です(muse.ai を表示している間。通信はしません)',
       choices: [[1.5, '1.5秒ごと'], [5, '5秒ごと'], [15, '15秒ごと'], [60, '1分ごと'], [300, '5分ごと'], [0, 'ページを開いたときだけ']] },
+    { key: 'promptMax', def: 200, title: '送信履歴の件数',
+      sub: '送信したプロンプトを残す数です。減らすと、次に送信したときに古いものから消えます',
+      choices: [[50, '50件'], [100, '100件'], [200, '200件'], [500, '500件'], [1000, '1000件']] },
     { key: 'devSec', unit: 1000, def: 1.5, dev: true, title: 'ファイルの確認の間隔',
       sub: 'ファイルの書き換えを検出して自動で再読み込みするまでの間隔です(muse.ai のタブを表示している間)',
       choices: [[0.5, '0.5秒ごと'], [1, '1秒ごと'], [1.5, '1.5秒ごと'], [3, '3秒ごと'], [5, '5秒ごと']] },
@@ -444,6 +447,7 @@ globalThis.MuseHelper = (() => {
     ['draftlist', '下書きの一覧', 'すべての会話の下書きの一覧(下書きの自動保存は「下書き」でオン/オフできます)'],
     ['bookmarks', 'メッセージのブックマーク', '☆ボタン・一覧・サイドバーの件数'],
     ['snippets', '定型文の挿入', '定型文の一覧(登録した定型文は残ります)'],
+    ['prompts', '送信履歴', '送信したプロンプトの記録と、入力欄が空のときの ↑ での呼び出し(残した履歴は消えません)'],
     ['search', '会話内の検索', '検索バー'],
     ['activity', '利用の記録と返信の通知', '送ったメッセージ・届いた返信を数え、返信が書き終わったら通知します'],
     ['guard', '送信前の確認', '残りが少ないときに送信の前に確認します'],
@@ -517,7 +521,7 @@ globalThis.MuseHelper = (() => {
     NOTIFIED_KEY: 'museNotified', // 通知済みの ID(同じ週に同じ通知を繰り返さない)
     NOTIFY_LOW: 20, // 残りがこの % 以下になったら通知
     DEV_MODE_KEY: 'museDevMode', // true なら設定画面に開発者向けツールを出し、Console に museHelper を公開
-    ADVANCED_KEY: 'museAdvanced', // { on, usageMin, releaseMin, channel, diskSec, devSec, features } 上級者モード(on のときだけ間隔・チャンネルの変更と機能のオフが効く。devSec は常に)
+    ADVANCED_KEY: 'museAdvanced', // { on, usageMin, releaseMin, channel, diskSec, promptMax, devSec, features } 上級者モード(on のときだけ間隔・チャンネルの変更と機能のオフが効く。devSec は常に)
     DEV_RELOAD_KEY: 'museDevReload', // { at, by: 'auto' | 'manual' } 最後に拡張機能を再読み込みした時刻(設定画面の「開発者向け」に出す)
     ADVANCED_OPTIONS, advanced, advancedLabel, FEATURES, feature,
     WHATS_NEW_KEY: 'museWhatsNew', // { from, to } 新しい版にしたあと、まだ見ていない変更点(background.js が更新時に設定し、whatsnew.js が閉じたら消す)
@@ -531,6 +535,8 @@ globalThis.MuseHelper = (() => {
     REPLY_NOTIFY_KEY: 'museNotifyReply', // false なら返信の通知を出さない(既定は通知)
     REPLY_PREVIEW_KEY: 'museNotifyReplyPreview', // true なら返信の通知に本文の冒頭を出す(既定は出さない)
     SNIPPETS_KEY: 'museSnippets', // [{ id, title, text }] 定型文
+    PROMPTS_KEY: 'musePromptHistory', // [{ text, at, chatPath }] 送信したプロンプト(新しい順。バックアップには入れない)
+    PROMPTS_ENABLED_KEY: 'musePromptHistoryOn', // false なら送信したプロンプトを記録しない(既定は記録)
     SHORTCUT_KEYS_KEY: 'museShortcutKeys', // { [ショートカットの id]: KeyboardEvent.code } 変更したキー
     DRAFT_HISTORY_KEY: 'museDraftHistory', // { [チャットのパス]: [{ text, at }] } 以前の下書き(新しい順、最大5件)
     LOW_CONFIRM_KEY: 'museLowConfirm', // 残りがこの % 以下なら送信前に確認する(0 でオフ。既定 10)
@@ -689,6 +695,7 @@ globalThis.MuseHelper = (() => {
   const BACKUP_FILE = 'muse-helper-backup.json';
   // バックアップ(ファイルへの書き出し・更新前の写し)に入れないキー(その環境だけの状態や、一時的な記録)
   const BACKUP_SKIP = [M.UPDATE_KEY, M.NOTIFIED_KEY, M.SUMMARY_PROMPTED_KEY, M.DEV_RELOAD_KEY, M.WHATS_NEW_KEY, M.UPDATER_KEY,
+    M.PROMPTS_KEY, // 送った文章がそのまま入るので、ファイルに出さない
     UPDATE_BACKUP_KEY, UPDATE_RESTORE_KEY];
   const backupKey = (k) => /^muse/.test(k) && !BACKUP_SKIP.includes(k);
   // 更新の間にも正しく変わりうるキー(中身が変わっても「更新前に戻す」かを聞かない。なくなったときは戻す)

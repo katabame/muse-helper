@@ -88,12 +88,12 @@ MuseHelper.feature('guide', () => {
       title: '入力欄',
       target: composerCard,
       body: () => ['右上に入力中の文字数を表示し、書きかけの文章は会話ごとに自動で保存します(設定でオン/オフ)。',
-        `<kbd>${key('snippet', 'KeyT')}</kbd> で登録した定型文を挿入できます。`],
+        `<kbd>${key('snippet', 'KeyT')}</kbd> で登録した定型文を挿入できます。入力欄が空のときに <kbd>↑</kbd> を押すと、前に送った文章を呼び出せます。`],
     },
     {
       title: 'コマンドパレット',
       show: () => !!M.palette,
-      body: () => [`<kbd>${key('palette', 'KeyK')}</kbd> で、会話・ブックマーク・定型文・下書き・コマンドをまとめて探せます。迷ったらまずこれを押してください。`,
+      body: () => [`<kbd>${key('palette', 'KeyK')}</kbd> で、会話・ブックマーク・定型文・下書き・送信履歴・コマンドをまとめて探せます。迷ったらまずこれを押してください。`,
         `<kbd>${key('backChat', 'Comma')}</kbd> で直前の会話に戻り、<kbd>${key('help', 'Slash')}</kbd> でショートカットの一覧を表示します。`],
     },
     {
