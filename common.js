@@ -770,7 +770,7 @@ globalThis.MuseHelper = (() => {
     const at = Date.parse(j.exportedAt) || Date.now();
     await chrome.storage.local.set({
       [UPDATE_BACKUP_KEY]: { from: j.version || '', at, data, file: true },
-      [UPDATE_RESTORE_KEY]: { from: j.version || '', to: M.version(), at: Date.now(), restored: [], changed: Object.keys(data), install: true },
+      [UPDATE_RESTORE_KEY]: { from: j.version || '', to: M.version(), at, restored: [], changed: Object.keys(data), install: true },
     });
     return data;
   }
