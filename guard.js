@@ -21,7 +21,16 @@ MuseHelper.feature('guard', () => {
     const r = Math.max(0, 100 - usage.used);
     return r <= threshold ? r : null;
   }
-  const shouldAsk = () => !bypass && Date.now() >= quietUntil && remaining() != null && !document.getElementById(CHIP);
+  const shouldAsk = () => !bypass && Date.now() >= quietUntil && remaining() != null;
+  let cancel = null; // 出している確認を閉じる
+  // 確認を出している間に、もう一度送ろうとしたとき: 送らずに、確認の「送信する」へフォーカスを移す
+  function pending() {
+    const c = document.getElementById(CHIP);
+    if (!c) return false;
+    const b = c.querySelector('button');
+    if (b) b.focus();
+    return true;
+  }
 
   const isSendButton = (b) => b && /送信|send/i.test(b.getAttribute('aria-label') || ''); // 押せないものも含む
 
@@ -50,14 +59,15 @@ MuseHelper.feature('guard', () => {
     const yes = mk('送信する', true);
     const no = mk('やめる', false);
     const done = (send) => {
-      chip.remove();
-      document.removeEventListener('keydown', onKey, true);
+      close();
       t.focus();
       if (!send) return;
       quietUntil = Date.now() + QUIET;
       bypass = true;
       try { resend(); } finally { setTimeout(() => { bypass = false; }, 0); }
     };
+    const close = () => { if (cancel === close) cancel = null; chip.remove(); document.removeEventListener('keydown', onKey, true); };
+    cancel = close;
     yes.addEventListener('click', () => done(true));
     no.addEventListener('click', () => done(false));
     const onKey = (e) => {
@@ -83,7 +93,7 @@ MuseHelper.feature('guard', () => {
     if (!shouldAsk()) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    ask(t, () => M.send(t));
+    if (!pending()) ask(t, () => M.send(t));
   }, true);
 
   // 送信ボタンのクリック
@@ -94,8 +104,16 @@ MuseHelper.feature('guard', () => {
     if (!shouldAsk()) return;
     e.preventDefault();
     e.stopImmediatePropagation();
-    ask(t, () => b.click());
+    if (!pending()) ask(t, () => b.click());
   }, true);
+
+  // 会話を移った・入力欄を空にしたなどで、確認した文章がなくなったら、確認を閉じる
+  M.everyTick(() => {
+    const c = document.getElementById(CHIP);
+    if (!c || !cancel) return;
+    const t = M.composerInput();
+    if (!t || !c.isConnected || !t.value.trim() || !(M.composerLayout(t).anchor || document.body).contains(c)) cancel();
+  });
 
   try {
     const K = [M.LOW_CONFIRM_KEY, M.USAGE_KEY, M.SEND_KEY_KEY];

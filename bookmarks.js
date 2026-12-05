@@ -1,4 +1,4 @@
-// メッセージのブックマーク(isolated world)。
+// メッセージとフィードの記事のブックマーク(isolated world)。
 // - メッセージの時刻ラベル(timestamps.js が付ける)の横に ☆ ボタンを足し、押すと保存する
 // - 一覧は画面右上のパネル(Alt+B / 設定画面から開く)。項目を押すとそのメッセージへ移動する
 //   別の会話のメッセージなら、その会話を開いてから移動する(sessionStorage で移動先を引き継ぐ)
@@ -558,7 +558,12 @@ MuseHelper.feature('bookmarks', () => {
     const ic = hasIcon ? shrink(icon, 96, 'image/png') : '';
     b.imgs = list.length; // 読めなかった画像も数える(何度も試さないように)
     b.ic = !!ic || !!b.ic;
-    if (images.length || ic) try { chrome.storage.local.set({ [M.FEED_IMG_PREFIX + b.unit]: { icon: ic, images } }); } catch (e) {}
+    const key = M.FEED_IMG_PREFIX + b.unit;
+    if (images.length || ic) try {
+      // 画像が増えたが、今はアイコンが読めないとき: 前に保存したアイコンを残す
+      if (!ic && b.ic) chrome.storage.local.get(key).then((v) => chrome.storage.local.set({ [key]: { icon: (v[key] && v[key].icon) || '', images } })).catch(() => {});
+      else chrome.storage.local.set({ [key]: { icon: ic, images } });
+    } catch (e) {}
     return true;
   }
   function toggleFeed(a) {

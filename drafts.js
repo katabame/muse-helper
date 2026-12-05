@@ -39,6 +39,7 @@
 
   function saveDraft(key, text) {
     if (!enabled || !key) return;
+    if (!loaded) return scheduleSave(key, text); // 保存してある下書きを読み終える前に書くと、ほかの会話の下書きを消してしまう
     if (!text || !text.trim()) return deleteDraft(key);
     const cur = drafts[key];
     if (cur && cur.text === text) return;
@@ -48,7 +49,7 @@
 
   // 以前の下書きに残す(同じ文章は先頭に移すだけ)
   function keep(key, text) {
-    if (!key || !text || !text.trim()) return;
+    if (!key || !text || !text.trim() || !loaded) return;
     const list = (history[key] || []).filter((h) => h.text !== text);
     history = { ...history, [key]: [{ text, at: Date.now() }, ...list].slice(0, HISTORY_MAX) };
     try { chrome.storage.local.set({ [HISTORY_KEY]: history }); } catch (e) {}
