@@ -26,7 +26,12 @@
 
 & {
   $ErrorActionPreference = 'Stop'
-  $ProgressPreference = 'SilentlyContinue' # Invoke-WebRequest / Expand-Archive の進捗表示は 5.1 だと非常に遅くなるため
+  # 進捗の表示を出さない(5.1 だと非常に遅くなり、Windows Terminal では消えるときに画面が描き直されて、
+  # 日本語の文字が重なったり二重になったりする)。スクリプトで書かれたモジュールの関数はここの設定を引き継がず
+  # 全体の設定を見るので、動いている間は全体の設定もオフにし、最後に元へ戻す
+  $ProgressPreference = 'SilentlyContinue'
+  $SavedProgress = $global:ProgressPreference
+  $global:ProgressPreference = 'SilentlyContinue'
   $Repo = 'katabame/muse-helper'
   $Headers = @{ 'User-Agent' = 'muse-helper-setup' }
 
@@ -237,7 +242,9 @@
 
       Write-Step '展開しています'
       $out = Join-Path $tmp 'out'
-      Expand-Archive -LiteralPath $zip -DestinationPath $out -Force
+      # Expand-Archive は進捗を出すので、.NET の ZipFile で展開する
+      Add-Type -AssemblyName System.IO.Compression.FileSystem
+      [IO.Compression.ZipFile]::ExtractToDirectory($zip, $out)
       # zip の中は muse-helper-1.2.3\ という1つのフォルダになっている
       $top = @(Get-ChildItem -LiteralPath $out -Directory)
       if ($top.Count -ne 1) { throw 'zip の中身が想定と違います。' }
@@ -355,5 +362,7 @@
     Write-Fail "セットアップを完了できませんでした: $($_.Exception.Message)"
     Write-Info "手作業でのインストール方法: https://github.com/$Repo#インストール"
     Write-Host ''
+  } finally {
+    $global:ProgressPreference = $SavedProgress
   }
 }
