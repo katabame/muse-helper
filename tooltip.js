@@ -13,6 +13,14 @@
   const DELAY = 500;
   const FONT = M.FONT;
 
+  // 色: 明るい表示では白い地、暗い表示(html.dark)では暗い地
+  const TIP = 'muse-helper-tip';
+  const tipStyle = document.createElement('style');
+  tipStyle.textContent = `
+    .${TIP} { color: #1a1a19; background: rgba(255,255,255,.98); border: 1px solid rgba(0,0,0,.12); box-shadow: 0 6px 20px rgba(0,0,0,.16); }
+    html.dark .${TIP} { color: #f0efec; background: rgba(20,20,22,.96); border-color: rgba(255,255,255,.14); box-shadow: 0 6px 20px rgba(0,0,0,.35); }`;
+  document.documentElement.appendChild(tipStyle);
+
   let tip = null; // 表示中のツールチップ
   let target = null; // ツールチップを出す(出している)要素
   let timer = 0;
@@ -68,9 +76,9 @@
       tip = document.createElement('div');
       tip.lang = 'ja';
       tip.setAttribute('role', 'tooltip');
+      tip.className = TIP;
       tip.style.cssText = 'position:fixed;z-index:2147483647;max-width:min(360px,calc(100vw - 16px));box-sizing:border-box;' +
-        `padding:6px 9px;border-radius:8px;white-space:pre-line;word-break:break-word;pointer-events:none;font:12px/1.5 ${FONT};` +
-        'color:#f0efec;background:rgba(20,20,22,.96);border:1px solid rgba(255,255,255,.14);box-shadow:0 6px 20px rgba(0,0,0,.35);';
+        `padding:6px 9px;border-radius:8px;white-space:pre-line;word-break:break-word;pointer-events:none;font:12px/1.5 ${FONT};`;
       document.documentElement.appendChild(tip);
     }
     if (typeof c === 'string') {
