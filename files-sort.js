@@ -39,9 +39,7 @@ MuseHelper.feature('files-sort', () => {
       background: var(--mh-divider, rgba(128,128,128,.2)); }
     ${PANEL}[${SORTED}] [${LIST}] > ${ROW}::before { margin: 0 12px; }
     ${PANEL}[${SORTED}] [${LIST}] > [${FIRST}]::before { display: none; }
-    ${PANEL}[${SORTED}] [${LIST}] > :not(${ROW}) { order: -1; }
-    ${PANEL} [data-mh-text] { font-size: 0 !important; line-height: 0 !important; }
-    ${PANEL} [data-mh-text]::after { content: attr(data-mh-text); display: inline-block; white-space: nowrap; font-size: var(--mh-fs, 12px); line-height: var(--mh-lh, normal); }`;
+    ${PANEL}[${SORTED}] [${LIST}] > :not(${ROW}) { order: -1; }`;
   document.documentElement.appendChild(style);
 
   const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
@@ -77,34 +75,13 @@ MuseHelper.feature('files-sort', () => {
   }
 
   // ---------- 英語の表示を日本語で見せる ----------
-  // cell の文字を隠して、label を出す(同じなら何もしない)
-  function showText(cell, label) {
-    if (cell.dataset.mhText === label) return;
-    if (!cell.hasAttribute('data-mh-text')) { // 隠す前の文字の大きさと行の高さ
-      const cs = getComputedStyle(cell);
-      cell.style.setProperty('--mh-fs', cs.fontSize);
-      cell.style.setProperty('--mh-lh', cs.lineHeight);
-    }
-    cell.dataset.mhText = label;
-  }
+  // 文字の差し替え(M.showText)と日時の書き方(M.shortDate・M.fullDate)は common.js
+  const { showText, shortDate: dateLabel, fullDate } = M;
   // タイプ: Muse が英語の言葉で出すもの(拡張子を大文字にしたもの「JSON」などは、形式の名前なのでそのまま)
   const TYPES = {
     Text: 'テキスト', Image: '画像', Video: '動画', Audio: '音声', Document: 'ドキュメント', Spreadsheet: 'スプレッドシート',
     Presentation: 'プレゼンテーション', Code: 'コード', Archive: 'アーカイブ', Folder: 'フォルダー', File: 'ファイル', Unknown: '不明',
   };
-  // Muse の英語の表示と同じ区切り: 1時間未満は「◯分前」、1日未満は「◯時間前」、1週間未満は曜日、それより前は日付(今年でなければ年も)
-  const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
-  const pad = (n) => String(n).padStart(2, '0');
-  function dateLabel(t, now) {
-    const d = new Date(t), diff = now - t;
-    if (diff < 60 * 1000) return 'たった今';
-    if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)}分前`;
-    if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)}時間前`;
-    if (diff < 7 * 24 * 60 * 60 * 1000) return `${WEEK[d.getDay()]}曜日`;
-    const md = `${d.getMonth() + 1}月${d.getDate()}日`;
-    return d.getFullYear() === new Date(now).getFullYear() ? md : `${d.getFullYear()}年${md}`;
-  }
-  const fullDate = (t) => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`; };
   function localize(p) {
     const now = Date.now();
     for (const b of p.querySelectorAll(BTN)) {

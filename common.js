@@ -365,10 +365,37 @@ globalThis.MuseHelper = (() => {
     if (h < 24) return m % 60 ? `${h}時間${m % 60}分` : `${h}時間`;
     return h % 24 ? `${Math.floor(h / 24)}日と${h % 24}時間` : `${Math.floor(h / 24)}日`;
   }
+  // ---------- Muse の英語の日時を日本語で見せる(ライブラリのファイルの一覧・カード) ----------
+  // Muse の英語の短い表示と同じ区切り: 1時間未満は「◯分前」、1日未満は「◯時間前」、1週間未満は曜日、それより前は日付(今年でなければ年も)
+  const WEEKDAY = ['日', '月', '火', '水', '木', '金', '土'];
+  function shortDate(t, now = Date.now()) {
+    const d = new Date(t), diff = now - t;
+    if (diff < 60 * 1000) return 'たった今';
+    if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)}分前`;
+    if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)}時間前`;
+    if (diff < 7 * 24 * 60 * 60 * 1000) return `${WEEKDAY[d.getDay()]}曜日`;
+    const md = `${d.getMonth() + 1}月${d.getDate()}日`;
+    return d.getFullYear() === new Date(now).getFullYear() ? md : `${d.getFullYear()}年${md}`;
+  }
+  // 「2026/12/6 15:30」
+  const fullDate = (t) => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`; };
+  // Muse(React)が管理する要素の文字は書き換えず、隠して ::after で label を出す(同じなら何もしない)
+  function showText(cell, label) {
+    if (cell.dataset.mhText === label) return;
+    if (!cell.hasAttribute('data-mh-text')) { // 隠す前の文字の大きさと行の高さ
+      const cs = getComputedStyle(cell);
+      cell.style.setProperty('--mh-fs', cs.fontSize);
+      cell.style.setProperty('--mh-lh', cs.lineHeight);
+    }
+    cell.dataset.mhText = label;
+  }
+
   try {
     const st = document.createElement('style');
     st.textContent = `
       [data-message-id] { scroll-margin-top: 72px; scroll-margin-bottom: 24px; }
+      [data-mh-text] { font-size: 0 !important; line-height: 0 !important; }
+      [data-mh-text]::after { content: attr(data-mh-text); display: inline-block; white-space: nowrap; font-size: var(--mh-fs, 12px); line-height: var(--mh-lh, normal); }
       .muse-helper-flash { outline: 2px solid #2a78d6 !important; outline-offset: 4px; border-radius: 12px; }
       html.dark .muse-helper-flash { outline-color: #3987e5 !important; }
       /* 短いお知らせ(toast)と、小さなパネル(ショートカットの一覧・送信前の確認)の色。Muse の明るい表示・暗い表示に合わせる */
@@ -513,6 +540,7 @@ globalThis.MuseHelper = (() => {
     ['export', '会話の書き出し', '開いている会話を Markdown のファイルにします'],
     ['summary', '週次サマリー', '1週間の使用率と利用の記録を画像にします'],
     ['palette', 'コマンドパレット', '会話・ブックマーク・定型文・下書きをまとめて探す入力欄(Alt+K)'],
+    ['library-dates', 'ライブラリの日時', 'スペース・ドキュメント・画像などのカードの日時を日本語で表示します'],
     ['files-sort', 'ファイルの一覧', 'ライブラリのファイルの一覧の見出しを押して並べ替えます。最終変更日とタイプを日本語で表示します'],
   ];
   // 保存された設定 { on, usageMin, ..., features } から、実際に使う値 { usageMin, ..., features } を返す
@@ -694,6 +722,7 @@ globalThis.MuseHelper = (() => {
     resetDate, forecast, severity, when, projText,
     composerInput, chatInput, composerLayout, charCount,
     PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, mdStamp, mdMessage, mdDocument, saveMarkdown, toast, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
+    shortDate, fullDate, showText,
     FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, threadRowName, threadDisplayName, isThreadPath, everyTick,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)
     fmt12: () => document.documentElement.getAttribute('data-muse-ts-format') === '12',
