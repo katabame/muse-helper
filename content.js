@@ -17,6 +17,19 @@
   let updater = null; // 自動更新のフォルダの設定 { folder, at }(updater.js が保存)
   let history = []; // [{ used, at }] 使用率の記録
   const PACE_BADGE_KEY = MuseHelper.PACE_BADGE_KEY;
+
+  // バッジの色。暗い表示(html.dark)では暗い地、明るい表示では白い地にして、状態の色も地に合わせて読める濃さにする
+  const C = {
+    ok: 'var(--mhb-ok)', warn: 'var(--mhb-warn)', bad: 'var(--mhb-bad)', link: 'var(--mhb-link)',
+    paused: 'var(--mhb-paused)', caution: 'var(--mhb-caution)', line: 'var(--mhb-line)',
+  };
+  const badgeStyle = document.createElement('style');
+  badgeStyle.textContent = `
+    #muse-usage-badge { --mhb-fg: #1a1a19; --mhb-bg: rgba(255,255,255,.96); --mhb-line: rgba(0,0,0,.14); --mhb-shadow: rgba(0,0,0,.16);
+      --mhb-ok: #15803d; --mhb-warn: #b45309; --mhb-bad: #dc2626; --mhb-link: #1d4ed8; --mhb-paused: #6d28d9; --mhb-caution: #a16207; }
+    html.dark #muse-usage-badge { --mhb-fg: #fff; --mhb-bg: rgba(30,30,34,.92); --mhb-line: rgba(255,255,255,.18); --mhb-shadow: rgba(0,0,0,.35);
+      --mhb-ok: #6ee7a0; --mhb-warn: #fbbf24; --mhb-bad: #f87171; --mhb-link: #93c5fd; --mhb-paused: #c4b5fd; --mhb-caution: #fcd34d; }`;
+  document.documentElement.appendChild(badgeStyle);
   let showPace = true; // オーバーレイに使用ペースの行を出すか(設定画面で切り替え)
 
   // ---------- 読み取り ----------
@@ -148,9 +161,9 @@
     el.style.cssText = [
       'position:fixed', 'top:10px', 'right:110px', 'z-index:2147483647',
       `font:12px/1.3 ${MuseHelper.FONT}`,
-      'color:#fff', 'background:rgba(30,30,34,.92)', 'border:1px solid rgba(255,255,255,.18)',
+      'color:var(--mhb-fg)', 'background:var(--mhb-bg)', 'border:1px solid var(--mhb-line)',
       'border-radius:10px', 'padding:6px 10px', 'cursor:grab', 'user-select:none',
-      'box-shadow:0 2px 10px rgba(0,0,0,.35)', 'min-width:120px',
+      'box-shadow:0 2px 10px var(--mhb-shadow)', 'min-width:120px',
     ].join(';');
     el.lang = 'ja';
     MuseHelper.tooltip.bind(el); // 説明は tooltip.js の自前の表示で出す(el.title はそのまま読み書きできる)
@@ -159,16 +172,16 @@
     small = document.createElement('div');
     small.style.cssText = 'opacity:.75;font-size:11px;white-space:nowrap';
     warn = document.createElement('div');
-    warn.style.cssText = 'margin-top:3px;font-size:11px;font-weight:600;color:#fbbf24;white-space:nowrap;display:none';
+    warn.style.cssText = 'margin-top:3px;font-size:11px;font-weight:600;color:var(--mhb-warn);white-space:nowrap;display:none';
     upd = document.createElement('a'); // 新しい版の zip をダウンロードする(同じタブで開いてもページは移動しない)
     upd.style.cssText =
-      'display:none;margin-top:3px;font-size:11px;font-weight:600;color:#93c5fd;' +
+      'display:none;margin-top:3px;font-size:11px;font-weight:600;color:var(--mhb-link);' +
       'text-decoration:none;white-space:nowrap;cursor:pointer';
     pace = document.createElement('div');
     pace.style.cssText = 'margin-top:2px;font-size:11px;white-space:nowrap;display:none';
     // 自動更新が止まっている・失敗しているときの行(値が古くなる前から出す)
     autoRow = document.createElement('div');
-    autoRow.style.cssText = 'margin-top:3px;font-size:11px;white-space:nowrap;display:none;color:#c4b5fd';
+    autoRow.style.cssText = 'margin-top:3px;font-size:11px;white-space:nowrap;display:none;color:var(--mhb-paused)';
     upd.addEventListener('click', (e) => {
       if (!MuseHelper.diskNewer(update)) {
         // フォルダから読み込んだ拡張機能なら、自動更新のウィンドウを開く(フォルダが未設定なら、そこで選んでもらってから更新する)。
@@ -264,7 +277,7 @@
   }
 
   // 使用ペースの行: 「目安 +8% ・ 平均 約85% ・ 直近 11/22 14:40ごろ上限」
-  const PACE_COLOR = ['#6ee7a0', '#fbbf24', '#f87171'];
+  const PACE_COLOR = [C.ok, C.warn, C.bad];
   function renderPace() {
     const f = MuseHelper.forecast(state, history);
     if (!f || f.resetPassed) {
@@ -317,10 +330,10 @@
     a.textContent = `${remain}%`;
     a.style.color = color;
     big.appendChild(a);
-    if (warned) big.append(Object.assign(document.createElement('span'), { textContent: ' ⚠', style: 'color:#fbbf24;font-size:12px' }));
-    if (updated) big.append(Object.assign(document.createElement('span'), { textContent: ' ⬆', style: 'color:#93c5fd;font-size:12px' }));
+    if (warned) big.append(Object.assign(document.createElement('span'), { textContent: ' ⚠', style: 'color:var(--mhb-warn);font-size:12px' }));
+    if (updated) big.append(Object.assign(document.createElement('span'), { textContent: ' ⬆', style: 'color:var(--mhb-link);font-size:12px' }));
     if (!warned && autoRow.style.display !== 'none') {
-      big.append(Object.assign(document.createElement('span'), { textContent: ' ⏸', title: '自動更新は停止中', style: 'color:#c4b5fd;font-size:12px' }));
+      big.append(Object.assign(document.createElement('span'), { textContent: ' ⏸', title: '自動更新は停止中', style: 'color:var(--mhb-paused);font-size:12px' }));
     }
     rows.forEach((r) => { r.style.display = 'none'; });
     el.style.minWidth = '0';
@@ -338,7 +351,7 @@
       upd.style.display = 'none';
       warn.textContent = '⚠ Muse Helper が停止しています — ページを再読み込みしてください';
       warn.style.display = 'block';
-      el.style.borderColor = '#fbbf24';
+      el.style.borderColor = C.warn;
       return;
     }
     renderUpdate();
@@ -348,12 +361,12 @@
       warn.style.display = 'none';
       autoRow.style.display = 'none';
       pace.style.display = 'none';
-      el.style.borderColor = 'rgba(255,255,255,.18)';
+      el.style.borderColor = C.line;
       return;
     }
     const remain = Math.max(0, 100 - state.used);
     const age = Date.now() - state.at;
-    const color = remain > 50 ? '#6ee7a0' : remain > 20 ? '#fbbf24' : '#f87171';
+    const color = remain > 50 ? C.ok : remain > 20 ? C.warn : C.bad;
     big.innerHTML = '';
     const a = document.createElement('span');
     a.textContent = `残り ${remain}%`;
@@ -399,16 +412,16 @@
     if (showAuto) {
       if (!auto) {
         autoRow.textContent = '⏸ 自動更新は停止中 — 設定 → 一般 を開くと再開';
-        autoRow.style.color = '#c4b5fd';
+        autoRow.style.color = C.paused;
       } else {
         autoRow.textContent = `⚠ 自動更新に失敗 — ${Math.round(autoStatus.intervalMs / 60000)}分後に再試行します`;
-        autoRow.style.color = '#fcd34d';
+        autoRow.style.color = C.caution;
       }
     }
     autoRow.style.display = showAuto ? 'block' : 'none';
     // 自動更新が止まっている間は枠を点線にする
     el.style.borderStyle = autoKnown && !auto ? 'dashed' : 'solid';
-    el.style.borderColor = stale || resetPassed ? '#fbbf24' : color;
+    el.style.borderColor = stale || resetPassed ? C.warn : color;
     el.style.opacity = stale || resetPassed ? '.85' : '1';
     const paceDetail = renderPace();
     const autoLine = auto
