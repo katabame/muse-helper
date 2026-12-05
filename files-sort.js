@@ -6,6 +6,9 @@
 // - 行は動かさず(React が管理しているため)、CSS の order で表示の順だけを変える。
 //   並べ替えに使う値(更新日時・バイト数)は、files-main.js(MAIN world)が行に data-mh-* 属性で付ける
 // - 選んだ並べ方は保存して、次に開いたときも使う
+// - 英語の表示を日本語で見せる: 最終変更日(「2h」「Sun」「Nov 1」→「2時間前」「日曜日」「11月1日」。マウスを乗せると日時)と、
+//   タイプ(「Text」→「テキスト」など。「JSON」「ZIP」のような拡張子の大文字はそのまま)。
+//   Muse の文字は書き換えず(React が管理しているため)、文字を隠して ::after で日本語を出す
 MuseHelper.feature('files-sort', () => {
   'use strict';
   const M = MuseHelper;
@@ -36,7 +39,9 @@ MuseHelper.feature('files-sort', () => {
       background: var(--mh-divider, rgba(128,128,128,.2)); }
     ${PANEL}[${SORTED}] [${LIST}] > ${ROW}::before { margin: 0 12px; }
     ${PANEL}[${SORTED}] [${LIST}] > [${FIRST}]::before { display: none; }
-    ${PANEL}[${SORTED}] [${LIST}] > :not(${ROW}) { order: -1; }`;
+    ${PANEL}[${SORTED}] [${LIST}] > :not(${ROW}) { order: -1; }
+    ${PANEL} [data-mh-text] { font-size: 0 !important; line-height: 0 !important; }
+    ${PANEL} [data-mh-text]::after { content: attr(data-mh-text); display: inline-block; white-space: nowrap; font-size: var(--mh-fs, 12px); line-height: var(--mh-lh, normal); }`;
   document.documentElement.appendChild(style);
 
   const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
@@ -50,7 +55,7 @@ MuseHelper.feature('files-sort', () => {
       row,
       dir: b && b.dataset.mhKind === 'dir',
       name: (b && b.dataset.mhName) || (cells[0] ? cells[0].textContent.trim() : ''),
-      type: cells[1] ? cells[1].textContent.trim() : '',
+      type: cells[1] ? cells[1].dataset.mhText || cells[1].textContent.trim() : '', // 日本語にした表示で並べる
       mtime: num(b && b.dataset.mhMtime),
       size: num(b && b.dataset.mhSize),
     };
@@ -69,6 +74,50 @@ MuseHelper.feature('files-sort', () => {
     else if (sort.key === 'type') r = collator.compare(a.type, b.type) * sign;
     else if (!a.dir) r = byNum(sort.key === 'mtime' ? a.mtime : a.size, sort.key === 'mtime' ? b.mtime : b.size, sign);
     return r || byName;
+  }
+
+  // ---------- 英語の表示を日本語で見せる ----------
+  // cell の文字を隠して、label を出す(同じなら何もしない)
+  function showText(cell, label) {
+    if (cell.dataset.mhText === label) return;
+    if (!cell.hasAttribute('data-mh-text')) { // 隠す前の文字の大きさと行の高さ
+      const cs = getComputedStyle(cell);
+      cell.style.setProperty('--mh-fs', cs.fontSize);
+      cell.style.setProperty('--mh-lh', cs.lineHeight);
+    }
+    cell.dataset.mhText = label;
+  }
+  // タイプ: Muse が英語の言葉で出すもの(拡張子を大文字にしたもの「JSON」などは、形式の名前なのでそのまま)
+  const TYPES = {
+    Text: 'テキスト', Image: '画像', Video: '動画', Audio: '音声', Document: 'ドキュメント', Spreadsheet: 'スプレッドシート',
+    Presentation: 'プレゼンテーション', Code: 'コード', Archive: 'アーカイブ', Folder: 'フォルダー', File: 'ファイル', Unknown: '不明',
+  };
+  // Muse の英語の表示と同じ区切り: 1時間未満は「◯分前」、1日未満は「◯時間前」、1週間未満は曜日、それより前は日付(今年でなければ年も)
+  const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+  const pad = (n) => String(n).padStart(2, '0');
+  function dateLabel(t, now) {
+    const d = new Date(t), diff = now - t;
+    if (diff < 60 * 1000) return 'たった今';
+    if (diff < 60 * 60 * 1000) return `${Math.floor(diff / 60000)}分前`;
+    if (diff < 24 * 60 * 60 * 1000) return `${Math.floor(diff / 3600000)}時間前`;
+    if (diff < 7 * 24 * 60 * 60 * 1000) return `${WEEK[d.getDay()]}曜日`;
+    const md = `${d.getMonth() + 1}月${d.getDate()}日`;
+    return d.getFullYear() === new Date(now).getFullYear() ? md : `${d.getFullYear()}年${md}`;
+  }
+  const fullDate = (t) => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`; };
+  function localize(p) {
+    const now = Date.now();
+    for (const b of p.querySelectorAll(BTN)) {
+      const cells = b.firstElementChild ? b.firstElementChild.children : [];
+      if (cells.length < 4) continue;
+      const type = TYPES[cells[1].textContent.trim()];
+      if (type) showText(cells[1], type);
+      const t = num(b.dataset.mhMtime);
+      if (Number.isNaN(t) || !cells[2].textContent.trim()) continue; // フォルダーには日付が出ない
+      showText(cells[2], dateLabel(t, now));
+      const full = fullDate(t);
+      if (cells[2].title !== full) cells[2].title = full;
+    }
   }
 
   // 見出しを押せるようにする
@@ -102,6 +151,7 @@ MuseHelper.feature('files-sort', () => {
     if (!list.hasAttribute(LIST)) list.setAttribute(LIST, '');
     const head = list.firstElementChild;
     if (head && !head.querySelector(BTN)) setupHead(head);
+    localize(p);
     if (!sort) {
       if (p.hasAttribute(SORTED)) {
         p.removeAttribute(SORTED);
@@ -159,6 +209,8 @@ MuseHelper.feature('files-sort', () => {
     clearTimeout(timer);
     timer = setTimeout(() => { if (M.alive()) apply(); }, 150);
   }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-mh-mtime', 'data-mh-kind', 'data-mh-name'] });
+
+  setInterval(() => { if (M.alive()) apply(); }, 60 * 1000); // 「◯分前」を進める
 
   const valid = (v) => v && COLS.some(([k]) => k === v.key) && (v.dir === 'asc' || v.dir === 'desc') ? { key: v.key, dir: v.dir } : null;
   try {
