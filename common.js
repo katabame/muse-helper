@@ -164,6 +164,11 @@ globalThis.MuseHelper = (() => {
     );
     return list.find((t) => ['メッセージ', 'Message'].includes(t.getAttribute('aria-label'))) || list[0] || null;
   }
+  // チャットの入力欄だけ。composerInput は見つからないときにほかの textarea を返すので、保存や記録にはこちらを使う
+  function chatInput() {
+    const t = composerInput();
+    return t && (['メッセージ', 'Message'].includes(t.getAttribute('aria-label')) || t.closest('[data-hatch-shell-composer-layer]')) ? t : null;
+  }
   // 入力欄のカード(role="button" の角丸の枠)と、独自の表示を重ねる基準(position が static でない祖先)。
   // Muse 側のカードの中には要素を入れず、基準要素の末尾に足して absolute で配置する。
   function composerLayout(t) {
@@ -313,8 +318,7 @@ globalThis.MuseHelper = (() => {
   // 入力欄の上に4秒だけ出すお知らせ
   function toast(text) {
     const t = composerInput();
-    if (!t) return;
-    const r = t.getBoundingClientRect();
+    const r = t ? t.getBoundingClientRect() : { left: 16, top: innerHeight - 16 }; // 入力欄がない画面では左下
     const n = document.createElement('div');
     n.textContent = text;
     n.style.cssText = `position:fixed;left:${Math.max(16, r.left)}px;bottom:${innerHeight - r.top + 8}px;z-index:2147483000;padding:6px 10px;` +
@@ -457,6 +461,7 @@ globalThis.MuseHelper = (() => {
 
   // ---------- 上級者モード: 更新・確認の間隔 ----------
   // 設定画面の「上級者向け」で変えられる間隔。上級者モードがオフのとき(と、保存された値が選択肢にないとき)は既定値。
+  // always: true の項目は、上級者モードをオフにしても選んだ値のまま(既定値に戻すと、保存したデータが消えるため)。
   // dev: true の項目は「開発者向け」に出し、上級者モードのオン/オフに関係なく効く(デベロッパーモードでだけ使うため)。
   // choices: [値, 表示]。0 は「自動では確認しない」
   const ADVANCED_OPTIONS = [
@@ -472,7 +477,7 @@ globalThis.MuseHelper = (() => {
     { key: 'diskSec', unit: 1000, def: 1.5, title: 'インストールしたフォルダの確認',
       sub: 'フォルダを上書きしたあと「再読み込みして更新」が出るまでの間隔です(muse.ai を表示している間。通信はしません)',
       choices: [[1.5, '1.5秒ごと'], [5, '5秒ごと'], [15, '15秒ごと'], [60, '1分ごと'], [300, '5分ごと'], [0, 'ページを開いたときだけ']] },
-    { key: 'promptMax', def: 200, title: '送信履歴の件数',
+    { key: 'promptMax', def: 200, always: true, title: '送信履歴の件数',
       sub: '送信したプロンプトを残す数です。減らすと、次に送信したときに古いものから消えます',
       choices: [[50, '50件'], [100, '100件'], [200, '200件'], [500, '500件'], [1000, '1000件']] },
     { key: 'devSec', unit: 1000, def: 1.5, dev: true, title: 'ファイルの確認の間隔',
@@ -507,7 +512,7 @@ globalThis.MuseHelper = (() => {
   function advanced(v) {
     const r = {};
     for (const o of ADVANCED_OPTIONS) {
-      const x = v && (v.on || o.dev) ? v[o.key] : undefined;
+      const x = v && (v.on || o.dev || o.always) ? v[o.key] : undefined;
       r[o.key] = o.choices.some(([c]) => c === x) ? x : o.def;
     }
     r.features = {};
@@ -678,7 +683,7 @@ globalThis.MuseHelper = (() => {
 
     HOUR, DAY, WEEK,
     resetDate, forecast, severity, when, projText,
-    composerInput, composerLayout, charCount,
+    composerInput, chatInput, composerLayout, charCount,
     PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, mdStamp, mdMessage, mdDocument, saveMarkdown, toast, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
     FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, threadRowName, threadDisplayName, isThreadPath, everyTick,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)

@@ -866,7 +866,12 @@
     const same = snippets.find((x) => x.text.trim() === preset.text.trim());
     snippetEditing = same ? same.id : 'new';
     snippetPreset = same ? null : preset;
-    if (!(await MuseHelper.openSettings())) return;
+    if (!(await MuseHelper.openSettings())) {
+      snippetEditing = null;
+      snippetPreset = null;
+      MuseHelper.toast('設定画面を開けませんでした。設定画面を開いてから、「Muse Helper」の「定型文」で追加してください');
+      return;
+    }
     syncAll(syncSnippets);
     const s = findSettings();
     const form = s && s.right.querySelector('.muse-helper-snippets textarea');
@@ -1401,7 +1406,7 @@
     wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '上級者向け'));
     const card = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
     card.appendChild(switchRow('muse-helper-adv-toggle', '上級者モード',
-      '使用率の自動取得や更新の確認の間隔・リリースチャンネル・送信履歴の件数の変更と、機能ごとのオン/オフができるようにします。オフにすると、選んだ値は残したまま既定(間隔は既定値・リリース版・機能はすべてオン)に戻ります',
+      '使用率の自動取得や更新の確認の間隔・リリースチャンネル・送信履歴の件数の変更と、機能ごとのオン/オフができるようにします。オフにすると、選んだ値は残したまま既定(間隔は既定値・リリース版・機能はすべてオン)に戻ります(送信履歴の件数は選んだ値のまま)',
       () => saveAdvanced({ ...adv, on: !adv.on })));
     // 機能のオン/オフを変えたら、ページの再読み込みで反映する(上級者モードのオン/オフで変わったときも)
     const reloadRow = actionRow('muse-helper-feat-reload', 'button', 'ページを再読み込みして反映', '機能のオン/オフは、muse.ai のページを読み込み直すと反映されます(入力中の文章は残ります)', () => {

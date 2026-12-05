@@ -25,6 +25,9 @@
   let lastValue = null; // 最後に見た入力欄の値
   let lastInput = null; // 最後に見た入力欄(要素が差し替わったら別物とみなす)
   let sendIntentAt = 0;
+  let sendKey = null; // 送信の操作をしたチャット
+  let sendCleared = false; // その操作のあと、同じチャットで入力欄が空になった(= 送られた)
+  let sendTimer = 0;
   let saveTimer = null;
 
   const chatKey = () => location.pathname;
@@ -103,13 +106,15 @@
   }
 
   // ---------- 入力の監視 ----------
-  const isComposer = (t) => t && t === M.composerInput();
+  const isComposer = (t) => t && t === M.chatInput();
+  // このチャットで送信の操作をした直後か
+  const justSent = () => sendKey === chatKey() && Date.now() - sendIntentAt < SEND_WINDOW;
 
   document.addEventListener('input', (e) => {
     const t = e.target;
     if (!isComposer(t)) return;
     // 送信以外で空になった(全部消した): 消える前の文章を以前の下書きに残す
-    if (enabled && !t.value && lastValue && lastInput === t && chatKey() === lastKey && Date.now() - sendIntentAt >= SEND_WINDOW) keep(lastKey, lastValue);
+    if (enabled && !t.value && lastValue && lastInput === t && chatKey() === lastKey && !justSent()) keep(lastKey, lastValue);
     lastKey = chatKey();
     lastValue = t.value;
     lastInput = t;
@@ -123,9 +128,21 @@
     // 送信されなかった(入力欄が空にならなかった)場合は、少し後に改めて保存する。
     clearTimeout(saveTimer);
     const key = chatKey();
+    const before = M.chatInput();
+    const text = before ? before.value : '';
+    sendKey = key;
+    sendCleared = false;
+    // 別の会話に移る前に空になったか(= 送られたか)を見分けられるように、しばらく細かく確かめる
+    clearInterval(sendTimer);
+    sendTimer = setInterval(() => {
+      if (!M.alive() || sendCleared || !justSent()) return clearInterval(sendTimer);
+      watch();
+    }, 50);
     setTimeout(() => {
-      const t = M.composerInput();
-      if (t && t.value && chatKey() === key && Date.now() - sendIntentAt >= 900) saveDraft(key, t.value);
+      if (Date.now() - sendIntentAt < 900) return;
+      const t = M.chatInput();
+      if (chatKey() !== key) { if (!sendCleared) saveDraft(key, text); } // 送れないまま別の会話に移った
+      else if (t && t.value) saveDraft(key, t.value);
     }, 1000);
   }
 
@@ -133,8 +150,11 @@
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && isComposer(e.target)) markSendIntent();
   }, true);
 
+  // 送ってすぐ次を書き始めたときは、その文字が入る前に、空になっているかを確かめる
+  document.addEventListener('beforeinput', () => { if (!sendCleared && justSent()) watch(); }, true);
+
   document.addEventListener('click', (e) => {
-    const t = M.composerInput();
+    const t = M.chatInput();
     if (!t || !e.target.closest) return;
     const btn = e.target.closest('button, [role="button"]');
     const { card } = M.composerLayout(t);
@@ -145,18 +165,19 @@
 
   // 入力イベントを伴わない変化(送信後のクリア、チャットの切り替え)を定期的に確認する
   function watch() {
-    const t = M.composerInput();
+    const t = M.chatInput();
     if (!t) return;
     const v = t.value;
     if (t === lastInput && v === lastValue) return;
     const sameInput = t === lastInput;
     if (v === '' && lastValue && lastKey) {
-      // 空になった: 送信操作の直後か、同じチャットのままなら送信(または消去)とみなして下書きを消す。
-      // 別のチャットに移ったことで空になった場合は残す。
-      if (Date.now() - sendIntentAt < SEND_WINDOW) {
+      // 空になった: 同じチャットのままなら、送信(または消去)とみなして下書きを消す。
+      // 別のチャットに移ったことで空になった場合は、送信の操作の直後でも残す(送れていないことがあるため)。
+      if (justSent()) {
+        sendCleared = true;
         clearTimeout(saveTimer);
-        deleteDraft(lastKey);
-        forget(lastKey, lastValue); // 送った文章は以前の下書きからも消す
+        deleteDraft(sendKey);
+        forget(sendKey, lastValue); // 送った文章は以前の下書きからも消す
       } else if (sameInput && chatKey() === lastKey) {
         clearTimeout(saveTimer);
         if (enabled) keep(lastKey, lastValue);
@@ -297,7 +318,7 @@
   }
 
   function renderChip() {
-    const t = M.composerInput();
+    const t = M.chatInput();
     const d = drafts[chatKey()];
     const hist = history[chatKey()] || [];
     const show = enabled && loaded && t && !t.value && ((d && d.text) || hist.length);
@@ -349,7 +370,7 @@
     const text = pending.text;
     pending = null;
     if (!t.value) {
-      if (enabled) saveDraft(chatKey(), text);
+      if (enabled && isComposer(t)) saveDraft(chatKey(), text);
       put(text);
     } else if (t.value !== text) {
       keep(chatKey(), text); // 何か入っていたら上書きせず「以前の下書き」に残す
