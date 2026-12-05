@@ -61,13 +61,12 @@
     box.id = HELP;
     box.setAttribute('role', 'dialog');
     box.setAttribute('aria-label', 'キーボードショートカット');
-    const dark = document.documentElement.classList.contains('dark');
+    box.className = 'muse-helper-surface'; // 地と文字の色は common.js(Muse のテーマを切り替えると、その場で変わる)
     // 低い(横長の)ウィンドウでは2列に並べる。それでも入りきらなければ、中をスクロールする
     const wide = innerHeight < 520 && innerWidth >= 720;
     box.style.cssText = 'position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2147483001;box-sizing:border-box;' +
       'width:min(' + (wide ? 720 : 380) + 'px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow-y:auto;padding:14px 16px;border-radius:14px;font:13px/1.5 ' + M.FONT + ';pointer-events:auto;' +
-      `box-shadow:0 8px 32px rgba(0,0,0,.25);background:${dark ? '#262624' : '#fff'};color:${dark ? '#f0efec' : '#1a1a19'};` +
-      `border:1px solid ${dark ? 'rgba(255,255,255,.1)' : 'rgba(0,0,0,.1)'};`;
+      'box-shadow:0 8px 32px rgba(0,0,0,.25);border-width:1px;border-style:solid;'; // 枠の色は common.js
     const h = document.createElement('div');
     h.textContent = 'キーボードショートカット';
     h.style.cssText = 'font-weight:600;margin-bottom:8px;';

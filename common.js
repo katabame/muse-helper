@@ -320,9 +320,10 @@ globalThis.MuseHelper = (() => {
     const t = composerInput();
     const r = t ? t.getBoundingClientRect() : { left: 16, top: innerHeight - 16 }; // 入力欄がない画面では左下
     const n = document.createElement('div');
+    n.className = 'muse-helper-toast';
     n.textContent = text;
     n.style.cssText = `position:fixed;left:${Math.max(16, r.left)}px;bottom:${innerHeight - r.top + 8}px;z-index:2147483000;padding:6px 10px;` +
-      'border-radius:8px;font:12px/1.4 ' + FONT + ';color:#fff;background:rgba(30,30,30,.92);pointer-events:none;';
+      'border-radius:8px;font:12px/1.4 ' + FONT + ';pointer-events:none;';
     document.body.appendChild(n);
     setTimeout(() => n.remove(), 4000);
   }
@@ -369,7 +370,12 @@ globalThis.MuseHelper = (() => {
     st.textContent = `
       [data-message-id] { scroll-margin-top: 72px; scroll-margin-bottom: 24px; }
       .muse-helper-flash { outline: 2px solid #2a78d6 !important; outline-offset: 4px; border-radius: 12px; }
-      html.dark .muse-helper-flash { outline-color: #3987e5 !important; }`;
+      html.dark .muse-helper-flash { outline-color: #3987e5 !important; }
+      /* 短いお知らせ(toast)と、小さなパネル(ショートカットの一覧・送信前の確認)の色。Muse の明るい表示・暗い表示に合わせる */
+      .muse-helper-toast { color: #1a1a19; background: rgba(255,255,255,.98); border: 1px solid rgba(0,0,0,.12); box-shadow: 0 4px 16px rgba(0,0,0,.16); }
+      html.dark .muse-helper-toast { color: #fff; background: rgba(30,30,30,.92); border-color: rgba(255,255,255,.12); box-shadow: 0 4px 16px rgba(0,0,0,.35); }
+      .muse-helper-surface { color: #1a1a19; background: #fff; border-color: rgba(0,0,0,.1); }
+      html.dark .muse-helper-surface { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }`;
     (document.head || document.documentElement).appendChild(st);
   } catch (e) {}
 

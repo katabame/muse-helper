@@ -42,10 +42,10 @@ MuseHelper.feature('guard', () => {
     chip.id = CHIP;
     chip.setAttribute('role', 'alertdialog');
     chip.setAttribute('aria-label', '送信の確認');
-    const dark = document.documentElement.classList.contains('dark');
+    chip.className = 'muse-helper-surface'; // 地と文字の色は common.js(Muse のテーマを切り替えると、その場で変わる)
     chip.style.cssText = 'position:absolute;bottom:100%;margin-bottom:6px;z-index:2;display:flex;align-items:center;gap:8px;' +
       'padding:6px 6px 6px 12px;border-radius:12px;font:12px/1.4 ' + M.FONT + ';white-space:nowrap;pointer-events:auto;' +
-      `color:${dark ? '#f0efec' : '#1a1a19'};background:${dark ? '#262624' : '#fff'};border:1px solid #dc2626;box-shadow:0 4px 16px rgba(0,0,0,.18);`;
+      'border:1px solid #dc2626;box-shadow:0 4px 16px rgba(0,0,0,.18);';
     const msg = document.createElement('span');
     msg.textContent = `残り ${r}% です。送信しますか？`;
     const mk = (label, primary) => {

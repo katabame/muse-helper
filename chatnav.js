@@ -80,9 +80,10 @@ MuseHelper.feature('chatnav', () => {
   // 短いお知らせ(画面の下の中央)
   function toast(text) {
     const n = document.createElement('div');
+    n.className = 'muse-helper-toast'; // 色は common.js(明るい表示・暗い表示)
     n.textContent = text;
     n.style.cssText = 'position:fixed;left:50%;bottom:96px;transform:translateX(-50%);z-index:2147483000;padding:6px 12px;' +
-      `border-radius:8px;font:13px/1.4 ${M.FONT};color:#fff;background:rgba(30,30,30,.92);pointer-events:none;`;
+      `border-radius:8px;font:13px/1.4 ${M.FONT};pointer-events:none;`;
     document.body.appendChild(n);
     setTimeout(() => n.remove(), 2500);
   }
