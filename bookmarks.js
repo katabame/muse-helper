@@ -88,6 +88,7 @@ MuseHelper.feature('bookmarks', () => {
     #${PANEL} .bm-item:hover .bm-del, #${PANEL} .bm-del:focus-visible { opacity: .6; }
     #${PANEL} .bm-del:hover { opacity: 1 !important; background: rgba(128,128,128,.18); }
     #${PANEL}.bm-wide { width: min(600px, calc(100vw - 32px)); max-height: min(80vh, 820px); }
+    #${PANEL}.bm-wide .bm-body { padding-top: 10px; } /* 全文の表示は絞り込みの欄がないので、タイトルバーとの間を空ける */
     #${PANEL} .bm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 0 8px 8px; }
     #${PANEL} .bm-btn { padding: 3px 10px; font-size: 12px; border-radius: 6px; background: rgba(128,128,128,.16); }
     #${PANEL} .bm-btn:hover { background: rgba(128,128,128,.26); }

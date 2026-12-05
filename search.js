@@ -19,7 +19,7 @@ MuseHelper.feature('search', () => {
     #${BAR} { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2147483000; box-sizing: border-box;
       width: min(520px, calc(100vw - 32px)); font: 13px/1.4 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1);
       border-radius: 14px; box-shadow: 0 8px 32px rgba(0,0,0,.18); pointer-events: auto; }
-    #${BAR} .s-row { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; }
+    #${BAR} .s-row { display: flex; align-items: center; gap: 6px; padding: 10px 6px 10px 12px; }
     html.dark #${BAR} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
     #${BAR} input { all: unset; flex: 1; min-width: 0; padding: 4px 0; }
     #${BAR} select { font: inherit; color: inherit; background: transparent; border: 1px solid rgba(128,128,128,.35); border-radius: 6px; padding: 2px 4px; }
