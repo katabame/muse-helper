@@ -14,6 +14,12 @@ MuseHelper.feature('prompts', () => {
   let list = []; // [{ text, at, chatPath }] 新しい順
   let enabled = true;
 
+  // チャットの入力欄。M.composerInput は見つからないときにほかの textarea を返すので、チャットのものだけに絞る
+  function composer() {
+    const t = M.composerInput();
+    return t && (['メッセージ', 'Message'].includes(t.getAttribute('aria-label')) || t.closest('[data-hatch-shell-composer-layer]')) ? t : null;
+  }
+
   // ---------- 記録 ----------
   let pending = null; // 送信の操作をした文章 { text, at, chatPath }
   let timer = 0;
@@ -23,27 +29,29 @@ MuseHelper.feature('prompts', () => {
     if (!enabled || !t.value.trim()) return;
     pending = { text: t.value, at: Date.now(), chatPath: location.pathname };
     clearInterval(timer);
-    timer = setInterval(confirmSent, 50); // 送ってすぐ次を書き始めても、空になった瞬間を見逃さないように
+    timer = setInterval(confirmSent, 50);
   }
   function confirmSent() {
-    const t = M.composerInput();
+    const t = composer();
     if (pending && t && !t.value) { record(pending); pending = null; }
     if (!pending || Date.now() - pending.at > SEND_WINDOW) { pending = null; clearInterval(timer); }
   }
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' || e.shiftKey || e.altKey || e.isComposing || e.keyCode === 229) return;
-    const t = M.composerInput();
+    const t = composer();
     if (t && e.target === t) intent(t);
   }, true);
   document.addEventListener('click', (e) => {
     const b = e.target && e.target.closest && e.target.closest('button');
-    const t = b && M.composerInput();
+    const t = b && composer();
     if (t && b === M.sendButton(t)) intent(t);
   }, true);
+  // 送ってすぐ次を書き始めたときは、その文字が入る前に、空になっているかを確かめる
+  document.addEventListener('beforeinput', () => { if (pending) confirmSent(); }, true);
   // 送られなかった文章を自分で消したときは、記録しない(送信で空になるときは、操作による input イベントが出ない)
   document.addEventListener('input', (e) => {
-    if (pending && e.isTrusted && !e.target.value && e.target === M.composerInput()) pending = null;
+    if (pending && e.isTrusted && !e.target.value && e.target === composer()) pending = null;
   }, true);
 
   // ほかのタブの記録を消さないよう、保存されている履歴を読んでから足す
@@ -74,7 +82,7 @@ MuseHelper.feature('prompts', () => {
   window.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey || e.isComposing || e.keyCode === 229) return;
-    const t = M.composerInput();
+    const t = composer();
     if (!t || e.target !== t || !M.alive()) return;
     const up = e.key === 'ArrowUp';
     if (!browsing(t)) {
@@ -104,7 +112,7 @@ MuseHelper.feature('prompts', () => {
     list: () => list,
     // 今の入力欄のカーソル位置(選んでいる文字があればそこ)に入れる
     insert(text) {
-      const t = M.composerInput();
+      const t = composer();
       if (t) M.insertText(t, text);
     },
   };
