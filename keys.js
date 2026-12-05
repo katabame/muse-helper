@@ -139,7 +139,7 @@
     const id = Object.keys(codes).find((k) => codes[k] === e.code);
     const act = id && available(id) && ACTIONS[id];
     if (!act) return;
-    if (M.capturingKey(e.target)) return; // 設定画面で、ショートカットのキーの割り当てを待っている
+    if (M.capturingKey && M.capturingKey(e.target)) return; // 設定画面で、ショートカットのキーの割り当てを待っている
     // Muse のダイアログ(確認など)を開いている間は使わない。タイトルバーの付いたもの(設定画面と Muse Helper のパネル)は除く。
     // コマンドパレットを開いている間は、パレットを閉じるショートカットだけ使う(ほかのパネルと重ならないように)
     const t = e.target;

@@ -50,8 +50,9 @@ MuseHelper.feature('sidebar-pin', () => {
     const d = dock();
     return !!(d && trigger() && getComputedStyle(d).display !== 'none');
   };
-  // Muse のダイアログ(設定など)が開いているときは、開き直さない
-  const dialogOpen = () => !!document.querySelector('[role="dialog"]:not([id^="muse-helper-"]), [role="alertdialog"]');
+  // Muse のダイアログ(確認など)が開いているときは、開き直さない。
+  // タイトルバーを付けた Muse の設定画面(titlebar.js)は、開いたままチャットを使えるので数えない
+  const dialogOpen = () => !!document.querySelector('[role="dialog"]:not([id^="muse-helper-"]):not(:has(> * > .muse-helper-titlebar)), [role="alertdialog"]');
 
   function setPinned(v) {
     pinned = v;

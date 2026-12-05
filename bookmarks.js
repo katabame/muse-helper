@@ -571,6 +571,7 @@ MuseHelper.feature('bookmarks', () => {
       const at = t ? Date.parse(t.getAttribute('datetime')) : NaN;
       marks[id] = { kind: 'feed', unit, path: '/feed', at: Number.isFinite(at) ? at : undefined, savedAt: Date.now() };
       captureFeed(id, a);
+      save(); // 画像より先にブックマークを書く(cleanFeedImages が、ブックマークのない画像と見なして消さないように)
       captureFeedImages(id, a);
     }
     save();
@@ -618,10 +619,14 @@ MuseHelper.feature('bookmarks', () => {
   function cleanFeedImages() {
     try {
       if (!chrome.storage.local.getKeys) return;
-      chrome.storage.local.getKeys().then((keys) => {
-        const units = new Set(Object.values(marks).filter(isFeed).map((b) => b.unit));
-        const gone = keys.filter((k) => k.startsWith(M.FEED_IMG_PREFIX) && !units.has(k.slice(M.FEED_IMG_PREFIX.length)));
-        if (gone.length) chrome.storage.local.remove(gone);
+      // 画像のキーを見たあとでブックマークを読み直す(ほかのタブが今追加した記事は、画像より先にブックマークが書かれているので消さない)
+      chrome.storage.local.getKeys().then(async (keys) => {
+        const imgs = keys.filter((k) => k.startsWith(M.FEED_IMG_PREFIX));
+        if (!imgs.length) return;
+        const cur = (await chrome.storage.local.get(KEY))[KEY] || {};
+        const units = new Set(Object.values(cur).filter(isFeed).map((b) => b.unit));
+        const gone = imgs.filter((k) => !units.has(k.slice(M.FEED_IMG_PREFIX.length)));
+        if (gone.length) await chrome.storage.local.remove(gone);
       }).catch(() => {});
     } catch (e) {}
   }
