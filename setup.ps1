@@ -4,6 +4,10 @@
 #   irm https://raw.githubusercontent.com/katabame/muse-helper/main/setup.ps1 | iex
 #
 # していること:
+#   0. Windows Defender が動いていれば、インストールするフォルダを Defender の除外に加えるかを聞く(既定は加えない)
+#      - 自動更新のページのスクリプト(updater.js)が Trojan:Win32/Fauppod.A!cl として誤って検疫されることがあるため
+#      - 加えるときだけ、その1行を管理者として動かす(ユーザー アカウント制御の確認画面が出る)
+#      - 加えたときは、zip のダウンロードと展開もそのフォルダの中で行う(一時フォルダで展開すると、そこで検疫されるため)
 #   1. GitHub Releases から最新版の zip をダウンロードし、インストールするフォルダ(既定: ドキュメント\muse-helper)に展開する
 #      - すでに Muse Helper が入っているフォルダなら上書きして更新する(新しい版にないファイルは消さない)
 #      - git で管理しているフォルダ(.git がある)には書き込まない(git pull で更新してもらう)
@@ -14,7 +18,7 @@
 #
 # 対応するブラウザ: Google Chrome・Microsoft Edge・Brave・Vivaldi・Opera(Chromium 系。見つかったものから選んでもらう)
 #
-# 管理者権限は使わず、書き込むのは選んだフォルダと一時フォルダだけです。
+# 管理者権限は Defender の除外を加えるときだけ使い、書き込むのは選んだフォルダと一時フォルダだけです。
 # Windows PowerShell 5.1 でも動くように書いています(?? や三項演算子は使わない)。
 # irm | iex で読み込むと、exit で利用者の PowerShell ごと閉じてしまうため、全体を & { } で包み、途中でやめるときは return する。
 
@@ -165,11 +169,64 @@
     return @{ Dir = $dir; Update = ($state -eq 'update') }
   }
 
+  # ---------- Windows Defender の除外 ----------
+  # Defender がリアルタイム保護で動いているか(ほかのウイルス対策ソフトを使っているときなどは $false)
+  function Test-DefenderActive {
+    if (-not (Get-Command Add-MpPreference -ErrorAction SilentlyContinue)) { return $false }
+    try {
+      $st = Get-MpComputerStatus -ErrorAction Stop
+      return [bool]($st.AntivirusEnabled -and $st.RealTimeProtectionEnabled)
+    } catch { return $false }
+  }
+
+  # $dir を Defender の除外に加える。Add-MpPreference は管理者の権限が要るので、その1行だけを管理者として動かす。
+  # 加えられたら $true(確認画面で「いいえ」を選んだ・権限がない・組織の設定で変えられないときは $false)
+  function Add-DefenderExclusion([string]$dir) {
+    $path = $dir.Replace("'", "''") # 単一引用符の中に入れる(パスに " は使えない)
+    $cmd = "try { Add-MpPreference -ExclusionPath '$path' -ErrorAction Stop; exit 0 } catch { exit 1 }"
+    try {
+      $p = Start-Process -FilePath 'powershell.exe' -Verb RunAs -WindowStyle Hidden -Wait -PassThru `
+        -ArgumentList "-NoProfile -ExecutionPolicy Bypass -Command `"$cmd`""
+      return ($p.ExitCode -eq 0)
+    } catch { return $false }
+  }
+
+  # 除外に加えるかを聞いて、加える。加えたら $true
+  function Request-DefenderExclusion([string]$dir) {
+    if (-not (Test-DefenderActive)) { return $false }
+    Write-Step 'Windows Defender の除外'
+    Write-Info '自動更新のページのスクリプト(updater.js)が、Windows Defender に Trojan:Win32/Fauppod.A!cl として'
+    Write-Info '誤って検疫されることがあります。検疫されると、フォルダを指定した自動更新が使えなくなります。'
+    Write-Info "インストールするフォルダ($dir)を Defender の除外に加えると、検疫されなくなります。"
+    Write-Info 'そのかわり、このフォルダの中のファイルは Defender に調べられなくなります。'
+    Write-Info '除外は「Windows セキュリティ」→「ウイルスと脅威の防止」→「ウイルスと脅威の防止の設定」→'
+    Write-Info '「除外の追加または削除」から、いつでも外せます。'
+    Write-Info '加えるときは、管理者の確認画面(ユーザー アカウント制御)が出るので「はい」を押してください。'
+    if (-not (Read-YesNo 'このフォルダを Defender の除外に加えますか?' $false)) {
+      Write-Info '除外には加えません。検疫されたときの対処は次のページにあります:'
+      Write-Info "https://github.com/$Repo#windows-defender-に検疫されたとき"
+      return $false
+    }
+    if (Add-DefenderExclusion $dir) {
+      Write-Ok '除外に加えました'
+      return $true
+    }
+    Write-Warn '除外に加えられませんでした(確認画面で「いいえ」を選んだか、管理者の権限がないか、組織の設定で変えられません)。'
+    Write-Warn 'このまま続けます。検疫されたときは、上のページの手順で除外に加えてください。'
+    return $false
+  }
+
   # ---------- ダウンロードと展開 ----------
-  # $tag の zip をダウンロードして $dir に展開する(manifest.json は最後に書く)
-  function Install-Release([string]$tag, [string]$dir) {
+  # $tag の zip をダウンロードして $dir に展開する(manifest.json は最後に書く)。
+  # $inDir: zip の置き場所と展開先を $dir の中にする(Defender の除外に加えたとき。一時フォルダだと、そこで検疫されるため)
+  function Install-Release([string]$tag, [string]$dir, [bool]$inDir) {
     Write-Step "$tag をダウンロードしています"
-    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('muse-helper-setup-' + [Guid]::NewGuid().ToString('N'))
+    $base = [IO.Path]::GetTempPath()
+    if ($inDir) {
+      if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+      $base = $dir
+    }
+    $tmp = Join-Path $base ('muse-helper-setup-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp | Out-Null
     try {
       $zip = Join-Path $tmp 'muse-helper.zip'
@@ -283,7 +340,8 @@
     $tag = Get-LatestTag
     $target = Read-InstallFolder $browser.Name $tag
     if (-not $target) { return }
-    Install-Release $tag $target.Dir
+    $excluded = Request-DefenderExclusion $target.Dir
+    Install-Release $tag $target.Dir $excluded
 
     if ($target.Update) {
       Show-UpdateDone $browser $tag
