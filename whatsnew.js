@@ -20,10 +20,6 @@
     html.dark #${PANEL} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
     #${PANEL} button { all: unset; box-sizing: border-box; cursor: pointer; }
     #${PANEL} button:focus-visible, #${PANEL} a:focus-visible { outline: 2px solid #2a78d6; outline-offset: 2px; }
-    #${PANEL} .wn-head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 6px 18px; font-size: 15px; font-weight: 600; }
-    #${PANEL} .wn-head span { flex: 1; }
-    #${PANEL} .wn-close { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; opacity: .6; }
-    #${PANEL} .wn-close:hover { opacity: 1; background: rgba(128,128,128,.15); }
     #${PANEL} .wn-body { overflow-y: auto; overscroll-behavior: contain; min-height: 0; padding: 0 18px 8px; }
     #${PANEL} .wn-ver { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 2px; font-size: 14px; font-weight: 600; }
     #${PANEL} .wn-ver small { font-size: 11px; font-weight: 400; opacity: .6; }
@@ -110,13 +106,7 @@
     panel.id = PANEL;
     panel.setAttribute('role', 'dialog');
     panel.setAttribute('aria-label', 'Muse Helper の変更点');
-    const head = el('div', 'wn-head');
-    head.appendChild(el('span', '', from ? `Muse Helper を v${to} に更新しました` : `Muse Helper v${to} の変更点`));
-    const close = el('button', 'wn-close');
-    close.setAttribute('aria-label', '閉じる');
-    close.appendChild(M.icon(M.ICON_CROSS));
-    close.addEventListener('click', () => hide(true));
-    head.appendChild(close);
+    const head = M.titleBar(from ? `Muse Helper を v${to} に更新しました` : `Muse Helper v${to} の変更点`, () => hide(true));
     const body = el('div', 'wn-body');
     body.appendChild(el('div', 'wn-msg', '変更点を読み込んでいます…'));
     const foot = el('div', 'wn-foot');
@@ -128,15 +118,6 @@
     ok.addEventListener('click', () => hide(true));
     foot.append(link, ok);
     panel.append(head, body, foot);
-    // 設定画面(Radix のダイアログ)の上で開いたとき、パネルを押してもダイアログが閉じないように
-    // (Radix は document の pointerdown(bubble)で「外を押した」と判断する)
-    panel.addEventListener('pointerdown', (e) => e.stopPropagation());
-    // Muse はダイアログやメニューを開いている間、ページのスクロールを止める(document で wheel・touchmove を取り消す)。
-    // パネルの中のスクロールまで止められないよう、パネルの外へは伝えない(スクロールそのものはブラウザーが行う)
-    for (const t of ['wheel', 'touchmove']) panel.addEventListener(t, (e) => e.stopPropagation(), { passive: true });
-    panel.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { e.stopPropagation(); hide(true); }
-    });
     document.body.appendChild(panel);
 
     const fill = (notes) => {

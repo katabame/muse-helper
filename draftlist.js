@@ -22,11 +22,7 @@ MuseHelper.feature('draftlist', () => {
     html.dark #${PANEL} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
     #${PANEL} button { all: unset; box-sizing: border-box; cursor: pointer; }
     #${PANEL} button:focus-visible { outline: 2px solid #2a78d6; outline-offset: -2px; }
-    #${PANEL} .dl-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; font-weight: 600; }
-    #${PANEL} .dl-head span { flex: 1; }
-    #${PANEL} .dl-close { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; opacity: .6; }
-    #${PANEL} .dl-close:hover { opacity: 1; background: rgba(128,128,128,.15); }
-    #${PANEL} .dl-tools { padding: 0 10px 8px 14px; }
+    #${PANEL} .dl-tools { padding: 10px 10px 8px 14px; }
     #${PANEL} .dl-q { all: unset; box-sizing: border-box; width: 100%; padding: 4px 8px; font-size: 12px;
       border: 1px solid rgba(128,128,128,.4); border-radius: 6px; }
     #${PANEL} .dl-q:focus { border-color: #2a78d6; }
@@ -61,22 +57,14 @@ MuseHelper.feature('draftlist', () => {
   const panel = () => document.getElementById(PANEL);
 
   function open() {
-    if (panel()) return render();
-    if (M.bookmarks) M.bookmarks.hide(); // 同じ場所に出るので、ブックマークの一覧は閉じる
+    if (panel()) { M.unfold(panel()); M.raise(panel()); return render(); }
     const p = el('div');
     p.id = PANEL;
     p.lang = 'ja';
     p.setAttribute('role', 'region');
     p.setAttribute('aria-label', '下書きの一覧');
-    const head = el('div', 'dl-head');
-    const title = el('span', 'dl-title', '下書き');
-    const close = el('button', 'dl-close');
-    close.type = 'button';
-    close.setAttribute('aria-label', '閉じる');
-    close.title = '閉じる(Esc)';
-    close.appendChild(cross());
-    close.addEventListener('click', hide);
-    head.append(title, close);
+    const head = M.titleBar('下書き', hide);
+    head.firstChild.className = 'dl-title';
     const tools = el('div', 'dl-tools');
     const q = el('input', 'dl-q');
     q.type = 'search';
@@ -95,7 +83,7 @@ MuseHelper.feature('draftlist', () => {
     const p = panel();
     if (p) p.remove();
   }
-  const toggle = () => (panel() ? hide() : open());
+  const toggle = () => (panel() && !M.unfold(panel()) ? hide() : open());
 
   function item(path, text, at, fromHistory) {
     const row = el('div', 'dl-item');
@@ -105,7 +93,6 @@ MuseHelper.feature('draftlist', () => {
     go.append(el('div', 'dl-text', text.length > 400 ? text.slice(0, 400) + '…' : text),
       el('div', 'dl-meta', `${M.charCount(text).toLocaleString()}文字 ・ ${M.ago(Date.now() - at)}`));
     go.addEventListener('click', () => {
-      hide();
       M.drafts.open(path, text, fromHistory);
     });
     const del = el('button', 'dl-del');
@@ -165,13 +152,6 @@ MuseHelper.feature('draftlist', () => {
     }
     if (!shown) body.appendChild(el('div', 'dl-empty', '一致する下書きはありません。'));
   }
-
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && panel()) {
-      e.stopPropagation();
-      hide();
-    }
-  }, true);
 
   M.draftList = { open, hide, toggle };
 

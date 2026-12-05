@@ -16,6 +16,7 @@
       padding: 14px 16px; font: 13px/1.5 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1);
       border-radius: 14px; box-shadow: 0 8px 28px rgba(0,0,0,.22); pointer-events: auto; }
     html.dark #${ID} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
+    #${ID} > .muse-helper-titlebar { top: -14px; margin: -14px -16px 12px; }
     #${ID} .rs-title { font-weight: 600; font-size: 14px; margin-bottom: 4px; }
     #${ID} .rs-sub { opacity: .75; font-size: 12px; }
     #${ID} .rs-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
@@ -29,6 +30,7 @@
 
   const panel = () => document.getElementById(ID);
   const hide = () => { const p = panel(); if (p) p.remove(); };
+  const titleBar = () => M.titleBar('Muse Helper のバックアップ', hide, false); // 選ばずに閉じたときは、次にページを開いたときにまた聞く
   const clear = () => { try { chrome.storage.local.remove(KEY); } catch (e) {} };
   const fmt = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
@@ -43,6 +45,7 @@
   function done(p, text) {
     p.textContent = '';
     p.dataset.done = '1';
+    p.appendChild(titleBar());
     p.appendChild(M.el('div', 'rs-title', text));
     p.appendChild(M.el('div', 'rs-sub', 'ページを再読み込みすると反映されます。ほかの muse.ai のタブも再読み込みしてください。'));
     const bar = M.el('div', 'rs-bar');
@@ -70,6 +73,7 @@
     p.lang = 'ja';
     p.setAttribute('role', 'dialog');
     p.setAttribute('aria-label', 'Muse Helper のバックアップ');
+    p.appendChild(titleBar());
     const bar = M.el('div', 'rs-bar');
     if (r.install) {
       p.appendChild(M.el('div', 'rs-title', '以前の設定とデータのバックアップがあります'));
@@ -91,8 +95,6 @@
       bar.append(button('rs-btn primary', 'OK', () => { clear(); hide(); }));
     }
     p.appendChild(bar);
-    // 設定画面(Radix のダイアログ)の上に出ていても、押したときに設定画面が閉じないように
-    p.addEventListener('pointerdown', (e) => e.stopPropagation());
     document.body.appendChild(p);
   }
 

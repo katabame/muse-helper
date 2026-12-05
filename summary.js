@@ -28,15 +28,10 @@ MuseHelper.feature('summary', () => {
       font: 13px/1.5 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1); border-radius: 14px;
       box-shadow: 0 12px 40px rgba(0,0,0,.25); pointer-events: auto; }
     html.dark #${ID} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
-    #${ID}-scrim { position: fixed; inset: 0; z-index: 2147483000; background: rgba(0,0,0,.35); pointer-events: auto; }
-    html[data-muse-summary] #muse-usage-badge { z-index: 2147482999 !important; }
+    #${ID} > .muse-helper-titlebar { top: -14px; margin: -14px -16px 12px; }
     #${ID} button { all: unset; box-sizing: border-box; cursor: pointer; }
     #${ID} button:focus-visible { outline: 2px solid #2a78d6; outline-offset: 2px; }
-    #${ID} .sm-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: 15px; font-weight: 600; }
-    #${ID} .sm-head span { flex: 1; }
-    #${ID} .sm-close { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; opacity: .6; }
-    #${ID} .sm-close:hover { opacity: 1; background: rgba(128,128,128,.15); }
-    #${ID} img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid rgba(128,128,128,.2); }
+    #${ID} img { display: block; box-sizing: border-box; width: 100%; height: auto; border-radius: 10px; border: 1px solid rgba(128,128,128,.2); }
     #${ID} .sm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
     #${ID} .sm-btn { padding: 6px 14px; border-radius: 8px; font-weight: 600; background: rgba(128,128,128,.16); }
     #${ID} .sm-btn:hover { background: rgba(128,128,128,.26); }
@@ -325,41 +320,21 @@ MuseHelper.feature('summary', () => {
   const panel = () => document.getElementById(ID);
   let blob = null, url = '';
 
-  const scrim = () => document.getElementById(`${ID}-scrim`);
+  let dragging = false; // サマリーの画像をドラッグしている
   const DRAG = ['dragenter', 'dragover', 'dragleave', 'drop'];
 
   function close() {
     const p = panel();
     if (p) p.remove();
-    const sc = scrim();
-    if (sc) sc.remove();
-    delete document.documentElement.dataset.museSummary;
-    document.removeEventListener('pointerdown', outside, true);
-    document.removeEventListener('keydown', onKey, true);
     for (const t of DRAG) window.removeEventListener(t, noDrop, true);
     if (url) URL.revokeObjectURL(url);
     url = '';
     blob = null;
   }
-  function outside(e) { if (panel() && !panel().contains(e.target)) close(); }
-  function onKey(e) {
-    const p = panel();
-    if (!p) return;
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); return; }
-    // フォーカスをパネルの中だけで回す(裏の Muse の画面に移らないように)
-    if (e.key === 'Tab') {
-      const f = [...p.querySelectorAll('button')];
-      if (!f.length) return;
-      const i = f.indexOf(document.activeElement);
-      e.preventDefault();
-      e.stopPropagation();
-      f[(i < 0 ? 0 : i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
-    }
-  }
-  // パネルを開いている間は、画像などを画面に落としても Muse に渡さない(入力欄への添付を防ぐ)。
+  // サマリーの画像を画面に落としても Muse に渡さない(入力欄への添付を防ぐ)。
   // 画像をデスクトップなどページの外へドラッグして保存するのはそのまま使える
   function noDrop(e) {
-    if (!panel()) return;
+    if (!dragging) return;
     e.stopImmediatePropagation();
     if (e.type === 'dragleave') return;
     e.preventDefault();
@@ -376,15 +351,8 @@ MuseHelper.feature('summary', () => {
     p.lang = 'ja';
     p.setAttribute('role', 'dialog');
     p.setAttribute('aria-label', '週次サマリー');
-    const head = M.el('div', 'sm-head');
-    const title = M.el('span', '', prev ? '週次サマリー(先週)' : '週次サマリー');
-    head.appendChild(title);
-    const x = M.el('button', 'sm-close');
-    x.type = 'button';
-    x.setAttribute('aria-label', '閉じる');
-    x.appendChild(M.icon(M.ICON_CROSS));
-    x.addEventListener('click', close);
-    head.appendChild(x);
+    const head = M.titleBar(prev ? '週次サマリー(先週)' : '週次サマリー', close);
+    const title = head.firstChild;
     const img = M.el('img');
     img.alt = '';
     const bar = M.el('div', 'sm-bar');
@@ -399,20 +367,10 @@ MuseHelper.feature('summary', () => {
     bar.append(copy, post, save, status);
     const note = M.el('div', 'sm-note', 'メッセージの本文や会話の名前は入りません。数は、muse.ai を開いている間に Muse Helper が数えたものです。');
     p.append(head, img, bar, note);
-    // 設定画面(Radix のダイアログ)の上で開いても、押したときに設定画面が閉じないように
-    p.addEventListener('pointerdown', (e) => e.stopPropagation());
-    p.setAttribute('aria-modal', 'true');
-    // 裏の Muse の画面を覆って、開いている間は操作できないようにする(押すと閉じる)
-    const sc = M.el('div');
-    sc.id = `${ID}-scrim`;
-    sc.addEventListener('pointerdown', (e) => e.stopPropagation()); // 設定画面の上で開いたとき、設定画面まで閉じないように
-    document.body.append(sc, p);
-    document.documentElement.dataset.museSummary = '';
+    p.addEventListener('dragstart', () => { dragging = true; });
+    p.addEventListener('dragend', () => { dragging = false; });
+    document.body.appendChild(p);
     for (const t of DRAG) window.addEventListener(t, noDrop, true);
-    setTimeout(() => {
-      document.addEventListener('pointerdown', outside, true);
-      document.addEventListener('keydown', onKey, true);
-    });
 
     const now = Date.now();
     const s = compute(await load(), now, prev);

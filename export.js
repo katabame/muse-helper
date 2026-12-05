@@ -21,12 +21,9 @@ MuseHelper.feature('export', () => {
       padding: 14px 16px 16px; font: 13px/1.5 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1);
       border-radius: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.25); pointer-events: auto; }
     html.dark #${ID} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
+    #${ID} > .muse-helper-titlebar { top: -14px; margin: -14px -16px 10px; }
     #${ID} button { all: unset; box-sizing: border-box; cursor: pointer; }
     #${ID} button:focus-visible, #${ID} input:focus-visible { outline: 2px solid #2a78d6; outline-offset: 2px; }
-    #${ID} .ex-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 15px; font-weight: 600; }
-    #${ID} .ex-head span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #${ID} .ex-close { width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; opacity: .6; }
-    #${ID} .ex-close:hover { opacity: 1; background: rgba(128,128,128,.15); }
     #${ID} .ex-choice { display: flex; gap: 8px; align-items: flex-start; padding: 8px 10px; margin: 4px 0; border-radius: 10px;
       border: 1px solid rgba(128,128,128,.25); cursor: pointer; }
     #${ID} .ex-choice:has(input:checked) { border-color: #2a78d6; background: rgba(42,120,214,.08); }
@@ -121,12 +118,7 @@ MuseHelper.feature('export', () => {
     if (loading) loading.cancel();
     const p = panel();
     if (p) p.remove();
-    document.removeEventListener('keydown', onKey, true);
   }
-  function onKey(e) {
-    if (e.key === 'Escape' && panel()) { e.preventDefault(); e.stopPropagation(); close(); }
-  }
-
   function open() {
     if (!M.alive()) return;
     close();
@@ -135,18 +127,8 @@ MuseHelper.feature('export', () => {
     p.lang = 'ja';
     p.setAttribute('role', 'dialog');
     p.setAttribute('aria-label', '会話を Markdown で書き出す');
-    const head = el('div', 'ex-head');
-    head.appendChild(el('span', '', `「${chatName()}」を Markdown で書き出す`));
-    const x = el('button', 'ex-close');
-    x.type = 'button';
-    x.setAttribute('aria-label', '閉じる');
-    x.appendChild(M.icon(M.ICON_CROSS));
-    x.addEventListener('click', close);
-    head.appendChild(x);
-    p.appendChild(head);
-    p.addEventListener('pointerdown', (e) => e.stopPropagation()); // 設定画面(Radix)の上で開いても閉じないように
+    p.appendChild(M.titleBar(`「${chatName()}」を Markdown で書き出す`, close));
     document.body.appendChild(p);
-    document.addEventListener('keydown', onKey, true);
 
     if (!available()) {
       p.appendChild(el('div', 'ex-status', 'チャットの画面で、メッセージがあるときに書き出せます。'));

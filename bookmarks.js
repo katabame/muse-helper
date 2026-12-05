@@ -45,12 +45,8 @@ MuseHelper.feature('bookmarks', () => {
     html.dark #${PANEL} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
     #${PANEL} button { all: unset; box-sizing: border-box; cursor: pointer; }
     #${PANEL} button:focus-visible { outline: 2px solid #2a78d6; outline-offset: -2px; }
-    #${PANEL} .bm-head { display: flex; align-items: center; gap: 8px; padding: 10px 10px 8px 14px; font-weight: 600; }
-    #${PANEL} .bm-head span { flex: 1; }
-    #${PANEL} .bm-close { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 6px; opacity: .6; }
-    #${PANEL} .bm-close:hover { opacity: 1; background: rgba(128,128,128,.15); }
     #${PANEL} .bm-body { overflow-y: auto; padding: 0 6px 8px; }
-    #${PANEL} .bm-tools { display: flex; gap: 6px; padding: 0 10px 8px 14px; }
+    #${PANEL} .bm-tools { display: flex; gap: 6px; padding: 10px 10px 8px 14px; }
     #${PANEL} .bm-q { all: unset; box-sizing: border-box; flex: 1; min-width: 0; padding: 4px 8px; font-size: 12px;
       border: 1px solid rgba(128,128,128,.4); border-radius: 6px; }
     #${PANEL} .bm-q:focus { border-color: #2a78d6; }
@@ -595,21 +591,13 @@ MuseHelper.feature('bookmarks', () => {
   const panel = () => document.getElementById(PANEL);
 
   function open() {
-    if (panel()) return render();
-    if (M.draftList) M.draftList.hide(); // 同じ場所に出るので、下書きの一覧は閉じる
+    if (panel()) { M.unfold(panel()); M.raise(panel()); return render(); }
     const p = el('div');
     p.id = PANEL;
     p.setAttribute('role', 'region');
     p.setAttribute('aria-label', 'ブックマーク');
-    const head = el('div', 'bm-head');
-    const title = el('span', 'bm-title', 'ブックマーク');
-    const close = el('button', 'bm-close');
-    close.type = 'button';
-    close.setAttribute('aria-label', '閉じる');
-    close.title = '閉じる(Esc)';
-    close.appendChild(cross());
-    close.addEventListener('click', hide);
-    head.append(title, close);
+    const head = M.titleBar('ブックマーク', hide, onEsc);
+    head.firstChild.className = 'bm-title';
     const tools = el('div', 'bm-tools');
     const q = el('input', 'bm-q');
     q.type = 'search';
@@ -635,7 +623,7 @@ MuseHelper.feature('bookmarks', () => {
     document.body.appendChild(p);
     M.avoidBadge(p);
     render();
-    close.focus();
+    head.lastChild.focus();
   }
   function hide() {
     const p = panel();
@@ -645,7 +633,7 @@ MuseHelper.feature('bookmarks', () => {
     if (p) p.remove();
     note = '';
   }
-  const toggleOpen = () => (panel() ? hide() : open());
+  const toggleOpen = () => (panel() && !M.unfold(panel()) ? hide() : open());
 
   // 絞り込みに一致するブックマーク(絞り込みがなければ全部)
   function matched() {
@@ -779,7 +767,6 @@ MuseHelper.feature('bookmarks', () => {
           reuse.appendChild(reuseIcon());
           reuse.addEventListener('click', async () => {
             const text = (await markdownOf(b.id)).trim();
-            hide();
             M.newSnippet({ title: text.split('\n')[0].trim().slice(0, 40), text });
           });
           actions.prepend(reuse);
@@ -796,7 +783,7 @@ MuseHelper.feature('bookmarks', () => {
     editing = null;
     viewing = id;
     note = msg || '';
-    if (panel()) render(); else open();
+    open();
     const p = panel();
     if (p) { p.querySelector('.bm-body').scrollTop = 0; const back = p.querySelector('.bm-back'); if (back) back.focus(); }
   }
@@ -927,7 +914,7 @@ MuseHelper.feature('bookmarks', () => {
       if (target) {
         // 読み込み済みでも、離れた位置へのスムーズスクロールは途中で Muse が表示を組み立て直してずれるので、
         // 自動読み込みのあとと同じく、すぐに動かして落ち着くまで合わせ直す
-        hide();
+        if (viewing || note) backToList();
         settle(id);
       } else {
         fallback(id);
@@ -936,9 +923,11 @@ MuseHelper.feature('bookmarks', () => {
     }
     // 別の会話: Muse(Next.js)の画面の切り替えで移動し(再読み込みしない)、メッセージが出るのを待つ。
     // 切り替えが使えなければ、ページを読み込み直して移動する
-    hide();
     M.navigate(b.path).then((ok) => {
-      if (ok) return waitAndScroll(id);
+      if (ok) {
+        backToList(); // 「この会話」の表示を、移動先に合わせる
+        return waitAndScroll(id);
+      }
       try { sessionStorage.setItem(JUMP, id); } catch (e) {}
       location.assign(b.path);
     });
@@ -985,7 +974,7 @@ MuseHelper.feature('bookmarks', () => {
       const target = findMessage(id);
       if (target) {
         loading = null;
-        hide();
+        backToList();
         settle(id);
         return;
       }
@@ -1074,12 +1063,10 @@ MuseHelper.feature('bookmarks', () => {
     loading = null;
   }
 
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && panel() && !(e.target && e.target.classList && e.target.classList.contains('bm-memo-input'))) {
-      e.stopPropagation();
-      if (viewing && !loading) backToList(); else hide();
-    }
-  }, true);
+  function onEsc(e) {
+    if (e.target.classList.contains('bm-memo-input')) return false; // メモの入力の取り消し
+    if (viewing && !loading) backToList(); else hide();
+  }
 
   // ほかのスクリプト(keys.js・settings.js)から使う
   M.bookmarks = {

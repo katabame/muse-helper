@@ -51,7 +51,8 @@
   const available = (id) => !M.SHORTCUT_NEEDS[id] || !!M[M.SHORTCUT_NEEDS[id]];
   const PALETTE = 'muse-helper-palette';
   // Muse Helper のパネル(絞り込みの欄などに入力中でも、ショートカットで閉じたりほかのパネルを開いたりできるように)
-  const OWN = ['muse-helper-search', 'muse-helper-snippets', 'muse-helper-bookmarks', 'muse-helper-draftlist'].map((id) => `#${id}`).join(',');
+  const OWN = ['muse-helper-search', 'muse-helper-snippets', 'muse-helper-bookmarks', 'muse-helper-draftlist', 'muse-helper-export'].map((id) => `#${id}`)
+    .concat('[role="dialog"]:has(> * > .muse-helper-titlebar)').join(','); // 最後は Muse の設定画面
 
   let closeHelp = null; // 表示中の一覧を閉じる(閉じる操作の見張りもやめる)
   function help() {
@@ -138,11 +139,12 @@
     const id = Object.keys(codes).find((k) => codes[k] === e.code);
     const act = id && available(id) && ACTIONS[id];
     if (!act) return;
-    // Muse のダイアログ(設定画面など)を開いている間は使わない。
+    if (M.capturingKey(e.target)) return; // 設定画面で、ショートカットのキーの割り当てを待っている
+    // Muse のダイアログ(確認など)を開いている間は使わない。タイトルバーの付いたもの(設定画面と Muse Helper のパネル)は除く。
     // コマンドパレットを開いている間は、パレットを閉じるショートカットだけ使う(ほかのパネルと重ならないように)
     const t = e.target;
     const inPalette = !!(t && t.closest && t.closest(`#${PALETTE}`));
-    if ([...document.querySelectorAll('[role="dialog"]')].some((d) => d.id !== HELP && !(d.id === PALETTE && id === 'palette'))) return;
+    if ([...document.querySelectorAll('[role="dialog"]')].some((d) => d.id !== HELP && !d.querySelector('.muse-helper-titlebar') && !(d.id === PALETTE && id === 'palette'))) return;
     const composer = M.composerInput();
     const editable = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
     if (editable && t !== composer && !inPalette && !t.closest(OWN)) return;

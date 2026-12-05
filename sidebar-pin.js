@@ -51,7 +51,7 @@ MuseHelper.feature('sidebar-pin', () => {
     return !!(d && trigger() && getComputedStyle(d).display !== 'none');
   };
   // Muse のダイアログ(設定など)が開いているときは、開き直さない
-  const dialogOpen = () => !!document.querySelector('[role="dialog"], [role="alertdialog"]');
+  const dialogOpen = () => !!document.querySelector('[role="dialog"]:not([id^="muse-helper-"]), [role="alertdialog"]');
 
   function setPinned(v) {
     pinned = v;

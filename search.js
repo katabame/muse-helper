@@ -17,9 +17,9 @@ MuseHelper.feature('search', () => {
     ::highlight(${HL}) { background-color: rgba(237, 161, 0, .35); }
     ::highlight(${HL_CUR}) { background-color: #eda100; color: #000; }
     #${BAR} { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2147483000; box-sizing: border-box;
-      width: min(520px, calc(100vw - 32px)); display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px;
-      font: 13px/1.4 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1);
-      border-radius: 12px; box-shadow: 0 8px 32px rgba(0,0,0,.18); }
+      width: min(520px, calc(100vw - 32px)); font: 13px/1.4 ${M.FONT}; color: #1a1a19; background: #fff; border: 1px solid rgba(0,0,0,.1);
+      border-radius: 14px; box-shadow: 0 8px 32px rgba(0,0,0,.18); pointer-events: auto; }
+    #${BAR} .s-row { display: flex; align-items: center; gap: 6px; padding: 6px 6px 6px 12px; }
     html.dark #${BAR} { color: #f0efec; background: #262624; border-color: rgba(255,255,255,.1); }
     #${BAR} input { all: unset; flex: 1; min-width: 0; padding: 4px 0; }
     #${BAR} select { font: inherit; color: inherit; background: transparent; border: 1px solid rgba(128,128,128,.35); border-radius: 6px; padding: 2px 4px; }
@@ -66,19 +66,22 @@ MuseHelper.feature('search', () => {
       const count = document.createElement('span');
       count.className = 's-count';
       count.setAttribute('aria-live', 'polite');
-      b.append(input, sel, count,
+      const row = document.createElement('div');
+      row.className = 's-row';
+      row.append(input, sel, count,
         button('前へ(Shift+Enter)', 'M6 15l6-6 6 6', () => move(-1)),
-        button('次へ(Enter)', 'M6 9l6 6 6-6', () => move(1)),
-        button('閉じる(Esc)', M.ICON_CROSS, close));
+        button('次へ(Enter)', 'M6 9l6 6 6-6', () => move(1)));
+      b.append(M.titleBar('会話内を検索', close), row);
       input.addEventListener('input', () => run(true));
       sel.addEventListener('change', () => { scope = sel.value; run(true); input.focus(); });
       b.addEventListener('keydown', (e) => {
         if (e.isComposing || e.keyCode === 229) return;
-        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
-        else if (e.key === 'Enter' && e.target === input) { e.preventDefault(); e.stopPropagation(); move(e.shiftKey ? -1 : 1); }
+        if (e.key === 'Enter' && e.target === input) { e.preventDefault(); e.stopPropagation(); move(e.shiftKey ? -1 : 1); }
       });
       document.body.appendChild(b);
     }
+    M.unfold(b);
+    M.raise(b);
     const input = b.querySelector('input');
     // 選択中の文字があれば、それで検索する
     const sel = String(window.getSelection() || '').trim();
@@ -95,7 +98,7 @@ MuseHelper.feature('search', () => {
     cur = -1;
     if (canHighlight) { CSS.highlights.delete(HL); CSS.highlights.delete(HL_CUR); }
   }
-  const toggle = () => (bar() && bar().contains(document.activeElement) ? close() : open());
+  const toggle = () => (bar() && bar().contains(document.activeElement) && !M.unfold(bar()) ? close() : open());
 
   // 本文の文字(Muse のボタンや Muse Helper の表示は除く)の中から探す
   function find(q) {

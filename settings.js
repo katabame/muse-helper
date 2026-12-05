@@ -74,6 +74,9 @@
   // ---------- スタイル ----------
   const style = document.createElement('style');
   style.textContent = `
+    /* 閉じるボタンはタイトルバーに置くので、Muse のものは隠す */
+    .muse-helper-titlebar ~ * [${RIGHT}] > button:is([aria-label="閉じる"], [aria-label="Close"]),
+    .muse-helper-titlebar ~ * [${RIGHT}] > span > :is([aria-label="閉じる"], [aria-label="Close"]) { display: none; }
     .${OPEN} [${RIGHT}] > :not(.${PANE}):not(span.contents):not(.pointer-events-none) { display: none !important; }
     [${RIGHT}] > .${PANE} { display: none; }
     .${OPEN} [${RIGHT}] > .${PANE} { display: flex; }
@@ -615,12 +618,19 @@
     syncAll(syncShortcuts);
   }
 
+  // target で押したキーを、割り当てとして受け付けるか(keys.js は、その間ショートカットを使わない)。
+  // 設定画面は開いたままチャットに移れるので、ほかの場所で押したキーは受け付けない
+  MuseHelper.capturingKey = (target) => {
+    const p = capturing && document.querySelector(`.${OPEN} .${PANE}`);
+    return !!p && (target === document.body || p.closest('[role="dialog"]').contains(target));
+  };
+
   // キーの割り当ての受け付け(変更を押したあとの次のキー)。
   // Muse Helper のページが表示されている間だけ受け付ける(Esc 以外の方法で設定を閉じたり、ほかの項目に移ったりしたら、
   // 待つのをやめる。そうしないと、ページのどこでもキーが効かなくなる)
   document.addEventListener('keydown', (e) => {
     if (!capturing) return;
-    if (!document.querySelector(`.${OPEN} .${PANE}`)) { stopCapturing(); return; }
+    if (!MuseHelper.capturingKey(e.target)) { stopCapturing(); return; }
     if (['Alt', 'Shift', 'Control', 'Meta'].includes(e.key) || e.isComposing) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -647,7 +657,8 @@
   // 設定ダイアログを閉じる(Muse の「閉じる」ボタン。なければ Esc)
   function closeSettings() {
     const s = findSettings();
-    const btn = s && s.dialog.querySelector('button[aria-label="閉じる"], button[aria-label="Close"]');
+    if (!s) return;
+    const btn = s.dialog.querySelector(':is(button[aria-label="閉じる"], button[aria-label="Close"]):not(.muse-helper-titlebar *)');
     if (btn) btn.click();
     else document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
   }
@@ -661,9 +672,8 @@
     countRow.appendChild(el('div', 'muse-helper-bm-num flex items-center self-center ps-2 text-subheadline text-text-primary'));
     card.appendChild(countRow);
     card.appendChild(divider('muse-helper-bm-open-divider'));
-    card.appendChild(actionRow('muse-helper-bm-open', 'button', '一覧を開く', `設定を閉じて一覧を表示します(${keyText('bookmarks')} でも開けます)`, () => {
-      closeSettings();
-      setTimeout(() => MuseHelper.bookmarks && MuseHelper.bookmarks.open(), 150);
+    card.appendChild(actionRow('muse-helper-bm-open', 'button', '一覧を開く', `一覧を表示します(${keyText('bookmarks')} でも開けます)`, () => {
+      if (MuseHelper.bookmarks) MuseHelper.bookmarks.open();
     }));
     card.appendChild(divider());
     card.appendChild(prefSwitch(MuseHelper.SIDEBAR_BADGE_KEY, 'サイドバーにブックマーク数を表示',
@@ -1092,8 +1102,7 @@
       }));
     card.appendChild(divider('muse-helper-drafts-open-divider'));
     card.appendChild(actionRow('muse-helper-drafts-open', 'button', '一覧を開く', `すべての会話の下書きを表示します(${keyText('drafts')} でも開けます)`, () => {
-      closeSettings();
-      setTimeout(() => MuseHelper.draftList && MuseHelper.draftList.open(), 150);
+      if (MuseHelper.draftList) MuseHelper.draftList.open();
     }));
     card.appendChild(divider());
     const countRow = row('muse-helper-drafts-count');
@@ -1767,6 +1776,12 @@
     const s = findSettings();
     if (!s) return;
     if (!s.right.hasAttribute(RIGHT)) s.right.setAttribute(RIGHT, '');
+    // タイトルバー(titlebar.js)。Muse の画面は、縦に並べる1つの枠の中に入っているので、その先頭に足す
+    const frame = s.dialog.firstElementChild;
+    if (frame && frame.contains(s.left) && !frame.querySelector(':scope > .muse-helper-titlebar') && getComputedStyle(frame).flexDirection === 'column') {
+      frame.prepend(MuseHelper.titleBar('Muse の設定', closeSettings));
+      MuseHelper.freeSettings(s.dialog);
+    }
     if (!s.right.querySelector(':scope > .' + PANE)) s.right.appendChild(buildPane());
 
     if (!s.navList.querySelector(':scope > .' + NAV)) {
@@ -1800,6 +1815,8 @@
       const s = findSettings();
       const nav = s && s.navList.querySelector(':scope > .' + NAV);
       if (!nav) return false;
+      MuseHelper.unfold(s.dialog);
+      MuseHelper.raise(s.dialog);
       nav.click();
       return true;
     };
