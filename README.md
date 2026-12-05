@@ -154,7 +154,7 @@ Windows では、自動更新のページのスクリプト `updater.js` が `Tr
 - 別の会話のブックマークへの移動は、Muse(Next.js)の `window.next.router.push` で画面を切り替えています(`nav-main.js`、MAIN world で動作)。使えないときはページを読み込み直して移動します。
 - 会話内の検索は、CSS Custom Highlight API で色を付けるため、Muse の画面に要素を足しません(`search.js`)。
 - 使用ペースの予測は、利用状況を読み取るたびに使用率を記録し(値が変わったとき、または15分ごと。14日分を保持)、その記録から計算しています(`common.js` の `forecast`)。
-- アップデート確認は、service worker(`background.js`)が1時間ごとに GitHub API の `releases/latest` を取得し、タグ(例: `v0.4.0`)を `manifest.json` の `version` と比較しています。リリースのタグは `v<version>` の形式にしてください。
+- アップデート確認は、service worker(`background.js`)が1時間ごとに GitHub API の `releases/latest` を取得し、タグ(例: `v0.4.0`)を `manifest.json` の `version` と比較しています。リリースのタグは `v<version>` の形式にしてください。拡張機能の起動時にも確認しますが、10分以内に確認できていれば省きます。GitHub API はログインなしだと同じ回線全体で1時間に60回までなので、使い切ったときは設定画面に、また確認できる時刻を表示します。
   リリースチャンネルが「開発版(main)」のときは、`main` の最新のコミットと、フォルダのファイルのコミットを GitHub の compare API で比べます。フォルダのファイルのコミットは `build.json` から読みます(GitHub が zip を作るときに、`.gitattributes` の `export-subst` でコミット ID を埋め込みます)。`git clone` したフォルダでは `.git` から読み、バージョンが同じ `git pull` のあとは「再読み込みして更新」が出ないので、`chrome://extensions` かデベロッパーモードで再読み込みしてください。
 - 画面の「相手」の表記(ブックマーク・会話の統計・検索の範囲・返信の通知・リアクションの説明など)には、アシスタントの名前を使います。名前は Muse の画面上部のアバター(`data-hatch-avatar-accessory="status-pill"` の `aria-label`)から覚えて `museAssistantName` に保存します(分からないうちは「相手」)。
 - リアクションの絵文字にマウスを乗せると、絵文字を大きく表示し、日本語の名前を添えたツールチップを出します(`reactions.js`)。名前は Unicode CLDR の日本語の読み上げ名から作った `emoji-ja.json` を使います(ライセンスは `THIRD_PARTY_NOTICES.md`)。

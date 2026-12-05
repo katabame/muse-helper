@@ -15,9 +15,30 @@ async function check() {
   return next;
 }
 
+// GitHub の応答のエラーの表示。ログインなしの API は、同じ回線(IP アドレス)全体で1時間に60回まで。
+// 使い切ったときは、また確認できる時刻を添える
+function httpError(r) {
+  const h = (k) => r.headers.get(k);
+  const wait = Number(h('Retry-After')) * 1000;
+  const until = wait ? Date.now() + wait : h('X-RateLimit-Remaining') === '0' ? Number(h('X-RateLimit-Reset')) * 1000 : 0;
+  if (![403, 429].includes(r.status) || !until) return `HTTP ${r.status}`;
+  const d = new Date(Math.ceil(until / 60000) * 60000);
+  return `GitHub の回数制限です。${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')} 以降にもう一度確認してください`;
+}
+
+// 起動したときの確認を省けるか: 少し前に、同じチャンネルで、今のフォルダのファイルについて確認できている
+// (デベロッパーモードで再読み込みを繰り返したときに、回数制限を使い切らないように)
+const RECENT_CHECK = 10 * 60 * 1000;
+async function checkedRecently(channel) {
+  const u = (await chrome.storage.local.get(UPDATE_KEY))[UPDATE_KEY];
+  const age = u ? Date.now() - u.checkedAt : -1;
+  if (!(age >= 0 && age < RECENT_CHECK) || u.error || u.channel !== channel) return false;
+  return channel !== 'main' || !!(u.main && u.main.base === (await mainBase()));
+}
+
 async function checkRelease(prev) {
   const headers = { Accept: 'application/vnd.github+json' };
-  // ETag 付きの条件付きリクエストにする(304 は API の回数制限に数えられない)
+  // ETag 付きの条件付きリクエストにする(変わっていなければ中身を受け取らない。ログインなしでは 304 も回数制限に数えられる)
   if (prev.etag) headers['If-None-Match'] = prev.etag;
   let next;
   try {
@@ -30,12 +51,17 @@ async function checkRelease(prev) {
       const j = await r.json();
       next = { latest: j.tag_name || null, url: j.html_url || '', etag: r.headers.get('ETag') || '', error: '' };
     } else {
-      next = { ...prev, error: `HTTP ${r.status}` };
+      next = { ...prev, error: httpError(r) };
     }
   } catch (e) {
     next = { ...prev, error: String((e && e.message) || e) };
   }
   return next;
+}
+
+// 開発版で比べる元: フォルダのファイルのコミット(分からなければ、そのバージョンのタグ)
+async function mainBase() {
+  return (await diskBuild()).sha || `v${await diskVersion()}`;
 }
 
 // 開発版: main の最新のコミットが、フォルダのファイルのコミット(分からなければ、そのバージョンのタグ)より何コミット新しいか
@@ -46,17 +72,16 @@ async function checkMain(prev) {
   });
   try {
     let r = await get('commits/main', old.etag);
-    if (!r.ok && r.status !== 304) throw new Error(`HTTP ${r.status}`);
+    if (!r.ok && r.status !== 304) throw new Error(httpError(r));
     const { sha, etag } = r.status === 304 ? old : { sha: (await r.json()).sha, etag: r.headers.get('ETag') || '' };
-    const build = await diskBuild();
-    const base = build.sha || `v${await diskVersion()}`;
+    const base = await mainBase();
     let ahead = 0;
     if (old.sha === sha && old.base === base) ahead = old.ahead; // 前に比べた結果を使う
     else if (base !== sha) {
       r = await get(`compare/${base}...${sha}?per_page=1`);
       // 404: GitHub にないコミット(git で管理していて、まだ push していない)。比べられないので、新しい版はないものとする
       if (r.ok) ahead = (await r.json()).ahead_by || 0;
-      else if (r.status !== 404) throw new Error(`HTTP ${r.status}`);
+      else if (r.status !== 404) throw new Error(httpError(r));
     }
     return { ...prev, main: { sha, etag, base, ahead }, error: '' };
   } catch (e) {
@@ -265,7 +290,8 @@ async function applyAlarms() {
 async function schedule() {
   await recordBuild();
   const a = await applyAlarms();
-  if (a.releaseMin) check();
+  if (a.releaseMin && !(await checkedRecently(a.channel))) check();
+  else checkDisk(); // GitHub には確認しなくても、フォルダの状態は新しくする
   scheduleReset();
   recordDevBase();
 }
