@@ -109,7 +109,7 @@
     const t = e.target;
     if (!isComposer(t)) return;
     // 送信以外で空になった(全部消した): 消える前の文章を以前の下書きに残す
-    if (!t.value && lastValue && lastInput === t && chatKey() === lastKey && Date.now() - sendIntentAt >= SEND_WINDOW) keep(lastKey, lastValue);
+    if (enabled && !t.value && lastValue && lastInput === t && chatKey() === lastKey && Date.now() - sendIntentAt >= SEND_WINDOW) keep(lastKey, lastValue);
     lastKey = chatKey();
     lastValue = t.value;
     lastInput = t;
@@ -159,7 +159,7 @@
         forget(lastKey, lastValue); // 送った文章は以前の下書きからも消す
       } else if (sameInput && chatKey() === lastKey) {
         clearTimeout(saveTimer);
-        keep(lastKey, lastValue);
+        if (enabled) keep(lastKey, lastValue);
         deleteDraft(lastKey);
       }
     }
