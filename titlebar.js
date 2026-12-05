@@ -25,9 +25,9 @@
     ${S} > button:hover { background: rgba(128,128,128,.25); opacity: 1; }
     ${S} > button:last-child:hover { color: #fff; background: #c42b1c; }
     ${S} > button:focus-visible { outline: 2px solid #2a78d6; outline-offset: -3px; }
-    /* Muse の設定画面は角が大きく丸いので、角に重ならないようにする(はみ出した分は Muse の枠が切り取る) */
-    [role="dialog"] > * > ${S} { padding-left: 24px; border-radius: 0; }
-    [role="dialog"] > * > ${S} > button:last-child { width: 64px; padding-right: 10px; border-radius: 0; }
+    /* Muse の設定画面の角の丸みを、Muse Helper のパネルと同じにする(タイトルバーの角は Muse の枠が切り取る) */
+    [role="dialog"]:has(> * > ${S}), [role="dialog"] > :has(> ${S}) { border-radius: 14px !important; corner-shape: round !important; }
+    [role="dialog"] > * > ${S}, [role="dialog"] > * > ${S} > button:last-child { border-radius: 0; }
     /* 折りたたみ(Muse の設定画面は、タイトルバーが1つ内側の枠にある) */
     [${FOLD}] > :not(.${BAR}):not(:has(> .${BAR})), [${FOLD}] > * > .${BAR} ~ * { display: none !important; }
     [${FOLD}]:not(#_), [${FOLD}]:not(#_) > :has(> .${BAR}) { height: auto !important; min-height: 0 !important; padding-bottom: 0 !important; }
