@@ -20,6 +20,8 @@
 #
 # 管理者権限は Defender の除外を加えるときだけ使い、書き込むのは選んだフォルダと一時フォルダだけです。
 # Windows PowerShell 5.1 でも動くように書いています(?? や三項演算子は使わない)。
+# 表示する文字に、幅が環境で変わる記号(■ ○ × → — ≡ など。East Asian Width が A)を使わない。
+# 5.1 のコンソールと Windows Terminal とで幅の数え方が食い違い、カーソルがずれて文字が重なったり二重になったりするため。
 # irm | iex で読み込むと、exit で利用者の PowerShell ごと閉じてしまうため、全体を & { } で包み、途中でやめるときは return する。
 
 & {
@@ -29,11 +31,11 @@
   $Headers = @{ 'User-Agent' = 'muse-helper-setup' }
 
   # ---------- 表示 ----------
-  function Write-Step([string]$text) { Write-Host ''; Write-Host "■ $text" -ForegroundColor Cyan }
+  function Write-Step([string]$text) { Write-Host ''; Write-Host ">> $text" -ForegroundColor Cyan }
   function Write-Info([string]$text) { Write-Host "  $text" }
-  function Write-Ok([string]$text) { Write-Host "  ○ $text" -ForegroundColor Green }
+  function Write-Ok([string]$text) { Write-Host "  [OK] $text" -ForegroundColor Green }
   function Write-Warn([string]$text) { Write-Host "  ！ $text" -ForegroundColor Yellow }
-  function Write-Fail([string]$text) { Write-Host ''; Write-Host "× $text" -ForegroundColor Red; Write-Host '' }
+  function Write-Fail([string]$text) { Write-Host ''; Write-Host "[エラー] $text" -ForegroundColor Red; Write-Host '' }
 
   # [y/N] / [Y/n] で聞く。Enter だけなら $default
   function Read-YesNo([string]$prompt, [bool]$default) {
@@ -60,7 +62,7 @@
     @{ Name = 'Google Chrome'; Exe = 'chrome.exe'; Paths = @('Google\Chrome\Application\chrome.exe'); Url = 'chrome://extensions'
        DevMode = $ChromeDevMode; Load = $ChromeLoad },
     @{ Name = 'Microsoft Edge'; Exe = 'msedge.exe'; Paths = @('Microsoft\Edge\Application\msedge.exe'); Url = 'edge://extensions'
-       DevMode = '左側の「開発者モード」をオンにする(左側が見えないときは左上の ≡ から)'; Load = '上に出る「展開して読み込みます」を押す' },
+       DevMode = '左側の「開発者モード」をオンにする(左側が見えないときは左上のメニューのボタンから)'; Load = '上に出る「展開して読み込みます」を押す' },
     @{ Name = 'Brave'; Exe = 'brave.exe'; Paths = @('BraveSoftware\Brave-Browser\Application\brave.exe'); Url = 'brave://extensions'
        DevMode = $ChromeDevMode; Load = $ChromeLoad },
     @{ Name = 'Vivaldi'; Exe = 'vivaldi.exe'; Paths = @('Vivaldi\Application\vivaldi.exe'); Url = 'vivaldi://extensions'
@@ -199,7 +201,7 @@
     Write-Info '誤って検疫されることがあります。検疫されると、フォルダを指定した自動更新が使えなくなります。'
     Write-Info "インストールするフォルダ($dir)を Defender の除外に加えると、検疫されなくなります。"
     Write-Info 'そのかわり、このフォルダの中のファイルは Defender に調べられなくなります。'
-    Write-Info '除外は「Windows セキュリティ」→「ウイルスと脅威の防止」→「ウイルスと脅威の防止の設定」→'
+    Write-Info '除外は「Windows セキュリティ」＞「ウイルスと脅威の防止」＞「ウイルスと脅威の防止の設定」＞'
     Write-Info '「除外の追加または削除」から、いつでも外せます。'
     Write-Info '加えるときは、管理者の確認画面(ユーザー アカウント制御)が出るので「はい」を押してください。'
     if (-not (Read-YesNo 'このフォルダを Defender の除外に加えますか?' $false)) {
@@ -259,8 +261,8 @@
   # 上書きして更新したとき: 再読み込みの方法を案内する
   function Show-UpdateDone($browser, [string]$tag) {
     Write-Step '仕上げ'
-    Write-Info "muse.ai のタブを表示すると、使用率バッジに「$tag に更新 — クリックで再読み込み」が出るので押してください。"
-    Write-Info "出ないときは $($browser.Url) で Muse Helper の再読み込みボタン(↻)を押し、muse.ai のタブを再読み込みします。"
+    Write-Info "muse.ai のタブを表示すると、使用率バッジに「$tag に更新 - クリックで再読み込み」が出るので押してください。"
+    Write-Info "出ないときは $($browser.Url) で Muse Helper の再読み込みボタン(円い矢印)を押し、muse.ai のタブを再読み込みします。"
     Write-Host ''
     Write-Ok "Muse Helper を $tag に更新しました。"
     Write-Host ''
@@ -317,7 +319,7 @@
     Write-Info 'muse.ai を開くと、使い方ガイドが主な機能を順に紹介します。'
     Write-Host ''
     Write-Host '  【おすすめ】自動更新のフォルダを設定しておくと、新しい版をボタン1つで更新できます:' -ForegroundColor White
-    Write-Info '  muse.ai の設定画面 →「Muse Helper」→「アップデート」→「自動更新のフォルダを設定する」を押し、'
+    Write-Info '  muse.ai の設定画面 ＞「Muse Helper」＞「アップデート」＞「自動更新のフォルダを設定する」を押し、'
     Write-Info "  このフォルダ($dir)を選んでください(パスはクリップボードに入っているので Ctrl+V で貼り付けられます)。"
     Write-Info '  設定しなくても、新しい版が出たときに使用率バッジを押すと、そこでフォルダを選んで更新できます。'
     Write-Host ''
