@@ -507,6 +507,7 @@ globalThis.MuseHelper = (() => {
     ['export', '会話の書き出し', '開いている会話を Markdown のファイルにします'],
     ['summary', '週次サマリー', '1週間の使用率と利用の記録を画像にします'],
     ['palette', 'コマンドパレット', '会話・ブックマーク・定型文・下書きをまとめて探す入力欄(Alt+K)'],
+    ['files-sort', 'ファイルの並べ替え', 'ライブラリのファイルの一覧の見出しを押して並べ替えます'],
   ];
   // 保存された設定 { on, usageMin, ..., features } から、実際に使う値 { usageMin, ..., features } を返す
   function advanced(v) {
@@ -609,6 +610,7 @@ globalThis.MuseHelper = (() => {
     // その版の zip(Releases の「Source code (zip)」と同じもの)。変更点は更新後に whatsnew.js が表示するので、リリースページを経由しない
     // 自動更新(updater.html)が取りに行く zip(codeload は CORS がないので、拡張機能のページから host_permissions で読む)
     codeloadUrl: (ref) => `https://codeload.github.com/${REPO}/zip/${isCommit(ref) ? ref : `refs/tags/${encodeURIComponent(ref)}`}`,
+    FILES_SORT_KEY: 'museFilesSort', // { key: 'name' | 'type' | 'mtime' | 'size', dir: 'asc' | 'desc' } ライブラリのファイルの一覧の並べ方(null なら Muse の並び)
     UPDATER_KEY: 'museUpdater', // { folder: フォルダ名, at } 自動更新で展開するフォルダを選んであるか(フォルダそのものは updater.html の IndexedDB)
     zipUrl: (ref) => `https://github.com/${REPO}/archive/${isCommit(ref) ? ref : `refs/tags/${encodeURIComponent(ref)}`}.zip`,
 
