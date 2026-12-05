@@ -668,7 +668,7 @@
     wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', 'ブックマーク'));
     const card = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
     const countRow = row();
-    countRow.appendChild(texts('保存中のブックマーク', 'メッセージにマウスを乗せ、時刻の横の ☆ を押すと追加できます'));
+    countRow.appendChild(texts('保存中のブックマーク', 'メッセージは時刻の横の ☆、フィードの記事は「ディスカッション」の横の ☆ で追加できます'));
     countRow.appendChild(el('div', 'muse-helper-bm-num flex items-center self-center ps-2 text-subheadline text-text-primary'));
     card.appendChild(countRow);
     card.appendChild(divider('muse-helper-bm-open-divider'));

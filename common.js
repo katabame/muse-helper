@@ -572,7 +572,8 @@ globalThis.MuseHelper = (() => {
     WHATS_NEW_KEY: 'museWhatsNew', // { from, to } 新しい版にしたあと、まだ見ていない変更点(background.js が更新時に設定し、whatsnew.js が閉じたら消す)
     USAGE_INTERVAL_ATTR: 'data-muse-helper-usage-interval', // 使用率の自動取得の間隔(ミリ秒)を usage-main.js(MAIN world)へ伝える属性
     HISTORY_KEY: 'museUsageHistory', // [{ used, at }, ...] 使用率の記録(直近ペースの計算用)
-    BOOKMARKS_KEY: 'museBookmarks', // { [メッセージID]: { path, title, text, at, user, savedAt } }
+    BOOKMARKS_KEY: 'museBookmarks', // { [メッセージID]: { path, title, text, at, user, savedAt } }。フィードの記事は { [feed:記事の ID]: { kind: 'feed', unit, path: '/feed', headline, text, at, savedAt } }
+    FEED_IMG_PREFIX: 'museFeedImg:', // + 記事の ID: { icon, images: [data URL] } ブックマークしたフィードの記事の画像(縮小したもの)
     SHORTCUTS_KEY: 'museShortcuts', // false ならキーボードショートカットを使わない(既定は使う)
     RESET_NOTIFY_KEY: 'museNotifyReset', // false ならリセットの通知を出さない(既定は通知)
     SUMMARY_PROMPT_KEY: 'museSummaryPrompt', // false なら、リセットのあとに先週の週次サマリーを勧めない(既定は勧める)
@@ -756,8 +757,9 @@ globalThis.MuseHelper = (() => {
   // 「ブックマーク・定型文・そのほかの設定 3項目」のように
   function describeKeys(keys) {
     const names = [];
-    let other = 0;
-    for (const k of keys) { if (LABELS[k]) names.push(LABELS[k]); else other++; }
+    let other = 0, feedImg = false;
+    for (const k of keys) { if (LABELS[k]) names.push(LABELS[k]); else if (k.startsWith(M.FEED_IMG_PREFIX)) feedImg = true; else other++; }
+    if (feedImg) names.push('フィードのブックマークの画像');
     if (other) names.push(`そのほかの設定 ${other}項目`);
     return names.join('・');
   }

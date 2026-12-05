@@ -12,6 +12,10 @@ MuseHelper.feature('bookmarks', () => {
   const JUMP = 'museHelperJump';
   const BTN = 'muse-bm-btn';
   const PANEL = 'muse-helper-bookmarks';
+  const FEED = 'feed:'; // フィードの記事のブックマークの ID の頭(後ろは記事の data-unit-id)
+  const FEED_BTN = 'muse-feed-bm';
+  const ARTICLE = 'article[data-unit-id]';
+  const isFeed = (b) => !!b && b.kind === 'feed';
   const SVG = 'http://www.w3.org/2000/svg';
   const STAR = 'M12 3.6l2.55 5.17 5.7.83-4.12 4.02.97 5.68L12 16.62l-5.1 2.68.97-5.68L3.75 9.6l5.7-.83z';
 
@@ -37,6 +41,15 @@ MuseHelper.feature('bookmarks', () => {
     .${BTN}[aria-pressed="true"] { color: #c98500; }
     .${BTN}[aria-pressed="true"] path { fill: currentColor; }
     .${BTN}:focus-visible { outline: 2px solid #2a78d6; }
+    /* フィードの記事の「ディスカッション」の右隣の ☆ */
+    .${FEED_BTN} { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; justify-content: center;
+      padding: 8px; border-radius: 999px; color: inherit; }
+    .${FEED_BTN}:hover { background: rgba(128,128,128,.16); }
+    .${FEED_BTN}:focus-visible { outline: 2px solid #2a78d6; }
+    .${FEED_BTN} svg { width: 20px; height: 20px; display: block; }
+    .${FEED_BTN} path { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+    .${FEED_BTN}[aria-pressed="true"] { color: #c98500; }
+    .${FEED_BTN}[aria-pressed="true"] path { fill: currentColor; }
 
     #${PANEL} { position: fixed; top: 64px; right: 16px; z-index: 2147483000; width: min(360px, calc(100vw - 32px));
       max-height: min(70vh, 640px); display: flex; flex-direction: column; box-sizing: border-box;
@@ -104,6 +117,10 @@ MuseHelper.feature('bookmarks', () => {
     #${PANEL} .bm-doc th { font-weight: 700; background: rgba(128,128,128,.1); }
     #${PANEL} .bm-doc .bm-pre { white-space: pre-wrap; }
     #${PANEL} .bm-partial { margin: 0 10px 10px; font-size: 11px; opacity: .6; }
+    #${PANEL} .bm-feed-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 0; font-size: 15px; font-weight: 700; line-height: 1.4; word-break: break-word; }
+    #${PANEL} .bm-feed-head img { width: 32px; height: 32px; flex: none; object-fit: contain; }
+    #${PANEL} .bm-imgs { display: flex; flex-direction: column; gap: 8px; padding: 0 10px 12px; }
+    #${PANEL} .bm-imgs img { display: block; max-width: 100%; height: auto; border-radius: 10px; border: 1px solid rgba(128,128,128,.2); }
   `;
   document.documentElement.appendChild(style);
 
@@ -459,7 +476,7 @@ MuseHelper.feature('bookmarks', () => {
     const id = msgEl.getAttribute('data-message-id');
     if (!id) return;
     if (marks[id]) {
-      delete marks[id];
+      removeMark(id);
     } else {
       const m = M.messages().find((x) => x.el === msgEl);
       marks[id] = {
@@ -478,12 +495,161 @@ MuseHelper.feature('bookmarks', () => {
     render();
   }
 
+  // ブックマークを外す(フィードの記事なら、保存した画像も消す)
+  function removeMark(id) {
+    const b = marks[id];
+    delete marks[id];
+    if (isFeed(b) && b.unit) try { chrome.storage.local.remove(M.FEED_IMG_PREFIX + b.unit); } catch (e) {}
+  }
+
+  // ---------- フィードの記事のブックマーク ----------
+  // 記事(article[data-unit-id])の見出し・本文・時刻を、メッセージと同じ一覧(museBookmarks)に「feed:記事の ID」で保存する。
+  // フィードの記事は入れ替わってあとから見られなくなるので、画像も縮小して保存する。画像は大きいので記事ごとに
+  // 別のキー(museFeedImg:記事の ID)に分け、全文を表示するときだけ読む
+  const feedArticle = (unit) => { try { return document.querySelector(`${ARTICLE}[data-unit-id="${CSS.escape(unit)}"]`); } catch (e) { return null; } };
+  function feedBody(a) {
+    const h = a.querySelector('h2');
+    const box = h && h.parentElement && h.parentElement.parentElement;
+    return (box && box.querySelector(':scope > [dir="auto"]')) || null;
+  }
+  const feedIcon = (a) => a.querySelector('[data-testid="hatch-feed-unit-icon"] img');
+  const feedImages = (a) => [...a.querySelectorAll('img')].filter((i) => !i.closest('[data-testid="hatch-feed-unit-icon"]'));
+  const loadedImg = (i) => !!i && i.complete && i.naturalWidth > 0;
+
+  // 見出しと本文を取り込む。変わったら true
+  function captureFeed(id, a) {
+    const b = marks[id];
+    if (!b) return false;
+    const h = a.querySelector('h2');
+    const box = feedBody(a);
+    const body = box ? serialize(box) : [];
+    // 本文の下のカード(締め切りまでの日数など)の文字も残す(画像はボタンの中にあるので入らない)
+    const col = box && box.parentElement;
+    for (let x = col && col.nextElementSibling; x && x.tagName !== 'FOOTER'; x = x.nextElementSibling) body.push(...serialize(x));
+    const plain = flat(body).replace(/\s+/g, ' ').trim();
+    const headline = (h ? h.textContent : '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!headline && !plain) return false;
+    if (b.v === BODY_VERSION && b.headline === headline && b.len === plain.length) return false;
+    Object.assign(b, { headline, text: plain.slice(0, 160), body, len: plain.length, v: BODY_VERSION });
+    return true;
+  }
+  // 画像を縮小して data URL に(読めなければ空)
+  function shrink(img, max, type, quality) {
+    try {
+      const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, Math.round(img.naturalWidth * s));
+      c.height = Math.max(1, Math.round(img.naturalHeight * s));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return c.toDataURL(type, quality);
+    } catch (e) { return ''; }
+  }
+  // 画像を保存する。画面の外の画像はまだ読み込まれていないことがあるので、前より多く読み込まれていたら保存し直す。変わったら true
+  function captureFeedImages(id, a) {
+    const b = marks[id];
+    if (!b) return false;
+    const list = feedImages(a).filter(loadedImg);
+    const icon = feedIcon(a);
+    const hasIcon = loadedImg(icon);
+    const had = b.imgs || 0;
+    if (list.length < had || (list.length === had && (b.ic || !hasIcon))) return false;
+    const images = list.map((i) => shrink(i, 1000, 'image/jpeg', 0.85)).filter(Boolean);
+    const ic = hasIcon ? shrink(icon, 96, 'image/png') : '';
+    b.imgs = list.length; // 読めなかった画像も数える(何度も試さないように)
+    b.ic = !!ic || !!b.ic;
+    if (images.length || ic) try { chrome.storage.local.set({ [M.FEED_IMG_PREFIX + b.unit]: { icon: ic, images } }); } catch (e) {}
+    return true;
+  }
+  function toggleFeed(a) {
+    const unit = a && a.getAttribute('data-unit-id');
+    if (!unit) return;
+    const id = FEED + unit;
+    if (marks[id]) removeMark(id);
+    else {
+      const t = a.querySelector('time[datetime]');
+      const at = t ? Date.parse(t.getAttribute('datetime')) : NaN;
+      marks[id] = { kind: 'feed', unit, path: '/feed', at: Number.isFinite(at) ? at : undefined, savedAt: Date.now() };
+      captureFeed(id, a);
+      captureFeedImages(id, a);
+    }
+    save();
+    ensure();
+    render();
+  }
+  // 記事の「ディスカッション」の右隣に ☆ を置き、ブックマークした記事の内容を取り込み直す
+  function ensureFeed() {
+    let changed = false;
+    for (const a of document.querySelectorAll(ARTICLE)) {
+      const foot = a.querySelector('footer');
+      const unit = a.getAttribute('data-unit-id');
+      if (!foot || !unit) continue;
+      const id = FEED + unit;
+      if (marks[id]) {
+        if (captureFeed(id, a)) changed = true;
+        if (captureFeedImages(id, a)) changed = true;
+      }
+      // ♡ と「ディスカッション」の並び(footer の最初の子)の最後に置く
+      const row = foot.firstElementChild || foot;
+      let b = foot.querySelector('.' + FEED_BTN);
+      if (!b) {
+        b = document.createElement('button');
+        b.type = 'button';
+        b.className = FEED_BTN;
+        b.appendChild(star());
+        b.addEventListener('click', (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          toggleFeed(b.closest(ARTICLE));
+        });
+        row.appendChild(b);
+      }
+      const on = String(!!marks[id]);
+      if (b.getAttribute('aria-pressed') !== on) {
+        b.setAttribute('aria-pressed', on);
+        const t = on === 'true' ? 'ブックマークを外す' : 'ブックマークに追加';
+        b.setAttribute('aria-label', t);
+        b.title = t;
+      }
+    }
+    return changed;
+  }
+  // ブックマークを外した記事の画像が残っていたら消す(ほかのタブや、設定画面の削除で外したとき)
+  function cleanFeedImages() {
+    try {
+      if (!chrome.storage.local.getKeys) return;
+      chrome.storage.local.getKeys().then((keys) => {
+        const units = new Set(Object.values(marks).filter(isFeed).map((b) => b.unit));
+        const gone = keys.filter((k) => k.startsWith(M.FEED_IMG_PREFIX) && !units.has(k.slice(M.FEED_IMG_PREFIX.length)));
+        if (gone.length) chrome.storage.local.remove(gone);
+      }).catch(() => {});
+    } catch (e) {}
+  }
+  // 保存した画像を表示できる URL に(ページの CSP で data: の画像が使えないことがあるので blob: にする)
+  function blobUrl(data) {
+    try {
+      const [head, b64] = String(data).split(',');
+      const bin = atob(b64);
+      const u8 = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+      return URL.createObjectURL(new Blob([u8], { type: (head.match(/^data:([^;]+)/) || [])[1] || 'image/jpeg' }));
+    } catch (e) { return ''; }
+  }
+  function savedImage(data, alt) {
+    const src = blobUrl(data);
+    if (!src) return null;
+    const img = el('img');
+    img.alt = alt;
+    img.addEventListener('load', () => URL.revokeObjectURL(src), { once: true });
+    img.src = src;
+    return img;
+  }
+
   // ---------- 時刻ラベルの ☆ ボタン ----------
   // ボタンには文字を入れない(timestamps.js はラベルの textContent で描き直しの要否を判断するため)
   function ensure() {
     if (!loaded) return;
     badges();
-    let changed = false;
+    let changed = ensureFeed();
     for (const m of M.messages()) {
       // 本文をまだ全部保存していないブックマーク(以前に保存したもの・返信の途中で保存したもの)は取り込み直す
       if (marks[m.id] && capture(m.id, m.el)) changed = true;
@@ -557,7 +723,7 @@ MuseHelper.feature('bookmarks', () => {
   function badges() {
     learn();
     const counts = {};
-    if (sidebarBadge) for (const b of Object.values(marks)) counts[b.path] = (counts[b.path] || 0) + 1;
+    if (sidebarBadge) for (const b of Object.values(marks)) if (!isFeed(b)) counts[b.path] = (counts[b.path] || 0) + 1;
     // 名前 → パス(覚えた名前と、ブックマークを保存したときのタブのタイトル)
     const byName = {};
     // 以前に時刻ごと覚えた名前(「お部屋づくりWed」)も、時刻を外して行の名前と突き合わせる
@@ -585,7 +751,7 @@ MuseHelper.feature('bookmarks', () => {
   }
 
   // 会話の名前: 今の会話なら「この会話」、ほかはサイドバーで覚えた名前、なければ保存したときのタブの名前
-  const chatName = (b) => (b.path === location.pathname ? 'この会話' : (names[b.path] && M.threadDisplayName(names[b.path])) || b.title || '別の会話');
+  const chatName = (b) => (isFeed(b) ? 'フィード' : b.path === location.pathname ? 'この会話' : (names[b.path] && M.threadDisplayName(names[b.path])) || b.title || '別の会話');
 
   // ---------- 一覧のパネル ----------
   const panel = () => document.getElementById(PANEL);
@@ -639,7 +805,7 @@ MuseHelper.feature('bookmarks', () => {
   function matched() {
     const list = Object.entries(marks).map(([id, b]) => ({ id, ...b }));
     const q = query.trim().toLowerCase();
-    return q ? list.filter((b) => `${b.body ? flat(b.body) : b.text}\n${b.memo || ''}\n${b.title || ''}\n${names[b.path] || ''}`.toLowerCase().includes(q)) : list;
+    return q ? list.filter((b) => `${b.headline || ''}\n${b.body ? flat(b.body) : b.text}\n${b.memo || ''}\n${b.title || ''}\n${names[b.path] || ''}`.toLowerCase().includes(q)) : list;
   }
 
   function render() {
@@ -665,7 +831,7 @@ MuseHelper.feature('bookmarks', () => {
     } else if (note) body.appendChild(el('div', 'bm-note', note));
     if (viewing) return renderView(body, viewing);
     if (!list.length) {
-      body.appendChild(el('div', 'bm-empty', 'メッセージにマウスを乗せ、時刻の横の ☆ を押すと追加できます。'));
+      body.appendChild(el('div', 'bm-empty', 'メッセージにマウスを乗せ、時刻の横の ☆ を押すと追加できます。フィードの記事は、「ディスカッション」の右隣の ☆ で追加できます。'));
       return;
     }
     if (!shown.length) {
@@ -697,14 +863,14 @@ MuseHelper.feature('bookmarks', () => {
         const row = el('div', 'bm-item');
         const go = el('button', 'bm-go');
         go.type = 'button';
-        go.append(el('div', 'bm-text', b.text || '(本文なし)'),
-          el('div', 'bm-meta', `${sort === 'added' ? `${chatName(b)} ・ ` : ''}${b.at ? M.when(b.at, fmt12, true) : '時刻不明'} ・ ${b.user ? '自分' : b.agent || M.otherName()}`));
+        go.append(el('div', 'bm-text', (isFeed(b) && b.headline) || b.text || '(本文なし)'),
+          el('div', 'bm-meta', [sort === 'added' ? chatName(b) : '', b.at ? M.when(b.at, fmt12, true) : '時刻不明', isFeed(b) ? '' : b.user ? '自分' : b.agent || M.otherName()].filter(Boolean).join(' ・ ')));
         if (b.memo && editing !== b.id) go.appendChild(el('div', 'bm-memo', b.memo));
         go.addEventListener('click', () => jump(b.id));
         if (editing === b.id) {
           // メモの編集(Enter で保存、Esc で取り消し、欄の外を押しても保存)
           const box = el('div', 'bm-go');
-          box.append(el('div', 'bm-text', b.text || '(本文なし)'));
+          box.append(el('div', 'bm-text', (isFeed(b) && b.headline) || b.text || '(本文なし)'));
           const input = el('input', 'bm-memo-input');
           input.type = 'text';
           input.maxLength = 200;
@@ -745,7 +911,7 @@ MuseHelper.feature('bookmarks', () => {
         del.title = '削除';
         del.appendChild(cross());
         del.addEventListener('click', () => {
-          delete marks[b.id];
+          removeMark(b.id);
           save();
           ensure();
           render();
@@ -757,7 +923,8 @@ MuseHelper.feature('bookmarks', () => {
         full.appendChild(docIcon());
         full.addEventListener('click', () => view(b.id, ''));
         const actions = el('div', 'bm-actions');
-        actions.append(full, edit, del);
+        if (isFeed(b)) actions.append(edit, del); // 押すと全文を表示するので、全文のボタンは出さない
+        else actions.append(full, edit, del);
         // 自分の発言は、定型文の追加のフォーム(設定画面)に入れて登録できる
         if (b.user && M.snippets) {
           const reuse = el('button', 'bm-del');
@@ -799,9 +966,10 @@ MuseHelper.feature('bookmarks', () => {
     const back = el('button', 'bm-btn bm-back', '← 一覧へ');
     back.type = 'button';
     back.addEventListener('click', backToList);
-    const go = el('button', 'bm-btn primary', 'メッセージへ移動');
+    const feed = isFeed(b);
+    const go = el('button', 'bm-btn primary', feed ? 'フィードで表示' : 'メッセージへ移動');
     go.type = 'button';
-    go.addEventListener('click', () => jump(id));
+    go.addEventListener('click', () => (feed ? showInFeed(id) : jump(id)));
     // 本文のコピー: 「コピー」は表示している文字を、「Markdownとしてコピー」は **太字** や箇条書きなどの記号つきの文章をコピーする
     const copy = el('button', 'bm-btn', 'コピー');
     copy.type = 'button';
@@ -814,18 +982,21 @@ MuseHelper.feature('bookmarks', () => {
       btn.__museT = setTimeout(() => { btn.textContent = label; }, 1500);
     };
     copy.addEventListener('click', async () => {
-      const text = (doc.innerText || doc.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+      const text = `${feed && b.headline ? b.headline + '\n\n' : ''}${doc.innerText || doc.textContent || ''}`.replace(/\n{3,}/g, '\n\n').trim();
       done(copy, 'コピー', !!text && await M.copyText(text));
     });
     copyMd.addEventListener('click', async () => {
-      const text = await markdownOf(id);
+      const md = await markdownOf(id);
+      const text = feed && b.headline ? `# ${b.headline}\n\n${md}`.trim() : md;
       done(copyMd, 'Markdownとしてコピー', !!text && await M.copyText(text));
     });
     bar.append(back, go, copy, copyMd);
     body.appendChild(bar);
     const chat = chatName(b);
-    body.appendChild(el('div', 'bm-view-meta', `${chat} ・ ${b.at ? M.when(b.at, M.fmt12(), true) : '時刻不明'} ・ ${b.user ? '自分' : b.agent || M.otherName()}`));
+    body.appendChild(el('div', 'bm-view-meta', [chat, b.at ? M.when(b.at, M.fmt12(), true) : '時刻不明', feed ? '' : b.user ? '自分' : b.agent || M.otherName()].filter(Boolean).join(' ・ ')));
     if (b.memo) body.appendChild(el('div', 'bm-memo bm-view-memo', b.memo));
+    const head = feed ? el('div', 'bm-feed-head') : null;
+    if (head) { head.appendChild(el('span', '', b.headline || '(見出しなし)')); body.appendChild(head); }
     const doc = el('div', 'bm-doc');
     if (Array.isArray(b.body) && b.body.length) {
       if (hasRich(b.body)) build(b.body, doc);
@@ -833,6 +1004,22 @@ MuseHelper.feature('bookmarks', () => {
     }
     else doc.textContent = b.text || '(本文なし)';
     body.appendChild(doc);
+    if (feed) {
+      // 保存した画像(アイコンは見出しの左に)
+      const imgs = el('div', 'bm-imgs');
+      body.appendChild(imgs);
+      const key = M.FEED_IMG_PREFIX + b.unit;
+      try {
+        chrome.storage.local.get(key, (v) => {
+          const d = v && v[key];
+          if (!d || viewing !== id || !imgs.isConnected) return;
+          const ic = d.icon && savedImage(d.icon, '');
+          if (ic) head.prepend(ic);
+          for (const src of d.images || []) { const img = savedImage(src, '記事の画像'); if (img) imgs.appendChild(img); }
+        });
+      } catch (e) {}
+      return;
+    }
     if (!b.body) body.appendChild(el('div', 'bm-partial', '保存されているのは冒頭の一部だけです。このメッセージが画面に読み込まれると、全文が保存されます。'));
     else if (b.len >= MAX_CHARS) body.appendChild(el('div', 'bm-partial', `とても長いメッセージのため、先頭の約${MAX_CHARS.toLocaleString()}文字だけを保存しています。`));
   }
@@ -865,9 +1052,9 @@ MuseHelper.feature('bookmarks', () => {
     for (const b of items) groups.set(b.path, [...(groups.get(b.path) || []), b]);
     const out = ['# ブックマーク', '', `- 書き出し日時: ${M.mdStamp(Date.now())}`, `- メッセージ: ${items.length}件`];
     for (const [path, list] of groups) {
-      const name = path === '/' ? 'メインチャット' : (names[path] && M.threadDisplayName(names[path])) || list[0].title || '別の会話';
+      const name = isFeed(list[0]) ? 'フィード' : path === '/' ? 'メインチャット' : (names[path] && M.threadDisplayName(names[path])) || list[0].title || '別の会話';
       out.push('', `## ${name}`);
-      for (const b of list) out.push(...M.mdMessage(b.user ? '自分' : b.agent || M.otherName(), b.at, texts.get(b.id)));
+      for (const b of list) out.push(...M.mdMessage(isFeed(b) ? b.headline || 'フィードの記事' : b.user ? '自分' : b.agent || M.otherName(), b.at, texts.get(b.id)));
     }
     return M.mdDocument(out);
   }
@@ -908,6 +1095,7 @@ MuseHelper.feature('bookmarks', () => {
   function jump(id) {
     const b = marks[id];
     if (!b) return;
+    if (isFeed(b)) return view(id, ''); // フィードの記事は入れ替わるので、まず保存した内容を見せる
     stopLoad();
     if (b.path === location.pathname) {
       const target = findMessage(id);
@@ -937,7 +1125,36 @@ MuseHelper.feature('bookmarks', () => {
   function resumeJump() {
     let id = null;
     try { id = sessionStorage.getItem(JUMP); sessionStorage.removeItem(JUMP); } catch (e) {}
-    if (id) waitAndScroll(id);
+    if (id) (id.startsWith(FEED) ? waitFeed(id) : waitAndScroll(id));
+  }
+
+  // フィードの記事を画面で示す。今のフィードになければ(入れ替わった)、保存した内容を表示したまま知らせる
+  const NOT_IN_FEED = 'この記事は今のフィードに見つかりませんでした(新しい記事に入れ替わった可能性があります)。保存した内容を表示しています。';
+  function showInFeed(id) {
+    const b = marks[id];
+    if (!b) return;
+    const a = feedArticle(b.unit);
+    if (a) return M.scrollToMessage(a, 'center', 'smooth');
+    if (location.pathname === '/feed') return view(id, NOT_IN_FEED);
+    M.navigate('/feed').then((ok) => {
+      if (ok) return waitFeed(id);
+      try { sessionStorage.setItem(JUMP, id); } catch (e) {}
+      location.assign('/feed');
+    });
+  }
+  // フィードを開いたあと、記事が出るのを待つ。記事が並んでから 2 秒たっても見つからなければあきらめる
+  function waitFeed(id) {
+    const until = Date.now() + 15000;
+    let shownAt = 0;
+    (function wait() {
+      const b = marks[id];
+      if (!b) return;
+      const a = feedArticle(b.unit);
+      if (a) return M.scrollToMessage(a, 'center');
+      if (!shownAt && document.querySelector(ARTICLE)) shownAt = Date.now();
+      if ((shownAt && Date.now() - shownAt > 2000) || Date.now() > until) return view(id, NOT_IN_FEED);
+      setTimeout(wait, 300);
+    })();
   }
 
   // 会話を開いたあと、メッセージが表示されるまで待って移動する。
@@ -1073,7 +1290,7 @@ MuseHelper.feature('bookmarks', () => {
     open, hide, toggle: toggleOpen, count: () => Object.keys(marks).length,
     // コマンドパレット(palette.js)から: 一覧(保存した新しい順)と、そのメッセージへの移動
     list: () => Object.entries(marks)
-      .map(([id, b]) => ({ id, path: b.path, chat: chatName(b), text: b.text || '', memo: b.memo || '', user: !!b.user, savedAt: b.savedAt || 0 }))
+      .map(([id, b]) => ({ id, path: b.path, chat: chatName(b), text: (isFeed(b) && b.headline) || b.text || '', memo: b.memo || '', user: !!b.user, savedAt: b.savedAt || 0 }))
       .sort((a, b) => b.savedAt - a.savedAt),
     jump,
   };
@@ -1081,7 +1298,7 @@ MuseHelper.feature('bookmarks', () => {
   // ---------- 起動 ----------
   let timer;
   new MutationObserver((list) => {
-    if (list.every((m) => m.target.closest && m.target.closest(`.${BTN}, #${PANEL}`))) return;
+    if (list.every((m) => m.target.closest && m.target.closest(`.${BTN}, .${FEED_BTN}, #${PANEL}`))) return;
     clearTimeout(timer);
     timer = setTimeout(() => { if (M.alive()) ensure(); }, 250);
   }).observe(document.documentElement, { childList: true, subtree: true });
@@ -1103,6 +1320,7 @@ MuseHelper.feature('bookmarks', () => {
       ensure();
       render();
       resumeJump();
+      cleanFeedImages();
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
