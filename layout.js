@@ -3,7 +3,7 @@
 // - 文字の大きさ: メッセージ要素を zoom で拡大・縮小する
 // - 長いメッセージの折りたたみ: 本文の高さが一定を超えるメッセージを途中まで表示し、
 //   時刻ラベルの横のボタンで開閉する。Muse の要素には属性(data-muse-collapse)だけを付け、見た目は CSS で変える
-// - 右上の「招待」ボタンと、左下の「Museアプリをダウンロード」ボタンを隠す(既定は表示)
+// - 右上の「招待」ボタン(招待コードが使われたときの青い丸も)と、左下の「Museアプリをダウンロード」ボタンを隠す(既定は表示)
 // - 会話の途中に Muse が出す時刻の区切り(「19:59」「11月25日 16:38」)と、メッセージのメニュー(「…」・右クリック)の上部の日時
 //   (「今日20:37」)を、設定の時刻の表記(12時間表記なら「4:38 pm」)に合わせる
 // - 画面上部の中央のアシスタント(アイコンと名前)を、左上の「チャット」ボタンの下に移す(既定は中央。左に余白があるときだけ)。
@@ -46,7 +46,8 @@ MuseHelper.feature('layout', () => {
     const rules = [];
     if (WIDTH[width]) rules.push(`[data-hatch-chat-column="true"] { max-width: ${WIDTH[width]} !important; }`);
     if (scale !== 100) rules.push(`[data-message-id] { zoom: ${scale / 100}; }`);
-    if (hideInvite) rules.push('[data-testid="hatch-invite-friends-button"] { display: none !important; }');
+    // 誰かが招待コードを使うと、ボタンの横(ボタンの外)に青い丸(hatch-invite-activity-badge)が出るので、それも隠す
+    if (hideInvite) rules.push('[data-testid="hatch-invite-friends-button"], [data-testid="hatch-invite-activity-badge"] { display: none !important; }');
     // 左のアイコンの列の項目(.hatch-dock-reveal-item)ごと隠す。列の下部(ダウンロードと「≡」の入れ物)には
     // Muse がボタン2つ分の min-height を直接指定しているので、それも外して、空いた分を上のスペースの一覧に回す
     if (hideAppDownload) {
