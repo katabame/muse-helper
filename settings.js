@@ -51,6 +51,10 @@
     [MuseHelper.SIDEBAR_BADGE_KEY]: true,
     [MuseHelper.BOOKMARK_AUTOLOAD_KEY]: true,
     [MuseHelper.PROMPTS_ENABLED_KEY]: true,
+    [MuseHelper.DOCK_PALETTE_KEY]: true,
+    [MuseHelper.DOCK_BOOKMARKS_KEY]: true,
+    [MuseHelper.DOCK_DRAFTS_KEY]: true,
+    [MuseHelper.DOCK_TOC_KEY]: true,
   };
   let chatWidth = 'default'; // 本文の幅
   let fontScale = 100; // 文字の大きさ(%)
@@ -269,6 +273,20 @@
     viewExtras.appendChild(divider());
     viewExtras.appendChild(prefSwitch(MuseHelper.HIDE_APP_DOWNLOAD_KEY, '「Museアプリをダウンロード」ボタンを隠す', '画面左下のアイコンの列にある、アプリのダウンロードのボタンを表示しません'));
     view.appendChild(viewExtras);
+    // 左のアイコンの列のボタン(dock.js)
+    view.appendChild(el('h3', 'text-subheadline-emphasized text-text-secondary mt-3 mb-1.5', '左のアイコンの列のボタン'));
+    const dock = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
+    [[MuseHelper.DOCK_PALETTE_KEY, 'コマンドパレット', '会話・ブックマーク・定型文・下書きをまとめて探す入力欄を開きます'],
+      [MuseHelper.DOCK_BOOKMARKS_KEY, 'ブックマーク', 'ブックマークの一覧を開きます'],
+      [MuseHelper.DOCK_DRAFTS_KEY, '下書きの一覧', 'すべての会話の下書きの一覧を開きます'],
+      [MuseHelper.DOCK_TOC_KEY, '自分の質問の目次', '開いている会話の、自分のメッセージの冒頭を並べたパネルを開きます'],
+    ].forEach(([key, title, sub], i) => {
+      if (i) dock.appendChild(divider());
+      dock.appendChild(prefSwitch(key, title, sub));
+    });
+    view.appendChild(dock);
+    view.appendChild(el('div', 'px-3 pt-1.5 text-caption-1 text-text-secondary',
+      '画面の左のアイコンの列の「ライブラリ」の下に、Muse Helper のパネルを開くボタンを並べます。オフにしたボタンは表示しません。'));
     body.appendChild(view);
 
     body.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '入力'));

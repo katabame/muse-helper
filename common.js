@@ -624,6 +624,7 @@ globalThis.MuseHelper = (() => {
     ['ja-labels', 'そのほかの英語の表示', '「/status」の結果の表・設定の「Passwords」・フィードの時刻の日時を日本語で表示します'],
     ['quote', '引用して返信', 'メッセージの一部を選ぶと「引用」ボタンを出し、押すと入力欄に引用の形で入れます'],
     ['toc', '自分の質問の目次', '開いている会話の、自分が送ったメッセージの冒頭を並べたパネル(Alt+O)'],
+    ['dock-buttons', '左のアイコンの列のボタン', 'ライブラリの下の、コマンドパレット・ブックマーク・下書き・目次を開くボタン'],
   ];
   // 保存された設定 { on, usageMin, ..., features } から、実際に使う値 { usageMin, ..., features } を返す
   function advanced(v) {
@@ -717,6 +718,11 @@ globalThis.MuseHelper = (() => {
     OWN_MARKDOWN_KEY: 'museOwnMarkdown', // false なら自分のメッセージを Markdown として表示しない(既定は表示する。own-markdown.js)
     HIDE_APP_DOWNLOAD_KEY: 'museHideAppDownload', // true なら左下の「Museアプリをダウンロード」ボタンを隠す(既定は表示)
     BOOKMARK_SORT_KEY: 'museBookmarkSort', // 'chat'(会話ごと)| 'added'(追加した順)
+    // 左のアイコンの列の Muse Helper のボタンを出すか(false で隠す。既定は出す。dock.js)
+    DOCK_PALETTE_KEY: 'museDockPalette',
+    DOCK_BOOKMARKS_KEY: 'museDockBookmarks',
+    DOCK_DRAFTS_KEY: 'museDockDrafts',
+    DOCK_TOC_KEY: 'museDockToc',
     SIDEBAR_PIN_KEY: 'museSidebarPin', // true ならチャットのサイドバー(会話の一覧)を開いたままにする(sidebar-pin.js)
     SIDEBAR_BADGE_KEY: 'museSidebarBadge', // false ならサイドバーの会話にブックマーク数を出さない(既定は出す)
     BOOKMARK_AUTOLOAD_KEY: 'museBookmarkAutoLoad', // false なら読み込まれていないブックマークへ移動するとき過去のメッセージを自動で読み込まない(既定は読み込む)
