@@ -571,6 +571,7 @@ globalThis.MuseHelper = (() => {
     ['library-dates', 'ライブラリの日時', 'スペース・ドキュメント・画像などのカードの日時を日本語で表示します'],
     ['files-sort', 'ファイルの一覧', 'ライブラリのファイルの一覧の見出しを押して並べ替えます。最終変更日とタイプを日本語で表示します'],
     ['slash-commands', 'スラッシュコマンドの説明', '入力欄に「/」を入れたときに出るコマンドの一覧にある説明を日本語で表示します'],
+    ['search-dates', 'Muse の検索の日付', 'Muse の検索(Ctrl+K)の結果の「Nov 25」のような日付を日本語で表示します'],
   ];
   // 保存された設定 { on, usageMin, ..., features } から、実際に使う値 { usageMin, ..., features } を返す
   function advanced(v) {
