@@ -4,7 +4,7 @@
 
 [インストール](#インストール) · [更新](#更新) · [機能](#機能) · [仕組みと制約](#仕組みと制約)
 
-<img width="939" height="900" alt="image" src="https://github.com/user-attachments/assets/0cd44adf-8453-4a26-9144-c2638f8c30bc" />
+<img width="939" height="900" alt="Muse Helper を入れた muse.ai の画面。右上に週間使用率とトークン数のバッジ、左のアイコンの列にブックマークなどのボタン、入力欄の上に Markdown のプレビューと文字数カウンター、会話の右端にミニマップが表示されている" src="https://github.com/user-attachments/assets/0cd44adf-8453-4a26-9144-c2638f8c30bc" />
 
 ## インストール
 
