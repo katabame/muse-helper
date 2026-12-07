@@ -43,6 +43,7 @@
     [MuseHelper.HIDE_INVITE_KEY]: false,
     [MuseHelper.HIDE_APP_DOWNLOAD_KEY]: false,
     [MuseHelper.MINIMAP_KEY]: true,
+    [MuseHelper.OWN_MARKDOWN_KEY]: true,
     [MuseHelper.ASSISTANT_LEFT_KEY]: false,
     [MuseHelper.SIDEBAR_BADGE_KEY]: true,
     [MuseHelper.BOOKMARK_AUTOLOAD_KEY]: true,
@@ -256,6 +257,9 @@
     viewExtras.appendChild(divider());
     viewExtras.appendChild(prefSwitch(MuseHelper.MINIMAP_KEY, 'ミニマップ',
       '会話の右端に、メッセージの位置(自分・相手・ブックマーク)と見えている範囲を示す帯を出します。印を押すとそのメッセージへ、帯を押す・ドラッグするとその位置へ移動します'));
+    viewExtras.appendChild(divider());
+    viewExtras.appendChild(prefSwitch(MuseHelper.OWN_MARKDOWN_KEY, '自分のメッセージを Markdown で表示',
+      '自分が送ったメッセージの見出し(#)・箇条書き(-)・太字(**)・コード(`)・表などを、書式を付けて表示します(送った文章は変わりません)'));
     viewExtras.appendChild(divider());
     viewExtras.appendChild(prefSwitch(MuseHelper.HIDE_INVITE_KEY, '「招待」ボタンを隠す', '画面右上の「招待」ボタンを表示しません'));
     viewExtras.appendChild(divider());
