@@ -533,6 +533,7 @@ globalThis.MuseHelper = (() => {
     ['sidebar-pin', 'サイドバーの固定', '会話の一覧のピンのボタン'],
     ['minimap', 'ミニマップ', '会話の右端の、メッセージの位置を示す帯'],
     ['copy-markdown', 'Markdownとしてコピー', 'メッセージのメニューの項目'],
+    ['composer-markdown', '入力中の Markdown', '入力欄の上のプレビューと、入力欄の中の色付け'],
     ['own-markdown', '自分のメッセージの Markdown 表示', '自分のメッセージの見出し・箇条書き・太字・コードなどを書式を付けて表示します'],
     ['reactions', 'リアクションの説明', 'リアクションの絵文字の日本語の名前'],
     ['whatsnew', '更新後の変更点の表示', '新しい版にしたあと、最初に開いたときに変更点を表示します'],
@@ -629,6 +630,7 @@ globalThis.MuseHelper = (() => {
     HIDE_INVITE_KEY: 'museHideInvite', // true なら右上の「招待」ボタンを隠す(既定は表示)
     ASSISTANT_LEFT_KEY: 'museAssistantLeft', // true なら画面上部の中央のアシスタント(アイコンと名前)を左上の「チャット」ボタンの下に出す(既定は中央)
     MINIMAP_KEY: 'museMinimap', // false なら会話の右端にミニマップを出さない(既定は出す)
+    COMPOSER_MD_KEY: 'museComposerMarkdown', // 入力中の Markdown の見え方 'preview'(既定)| 'highlight' | 'both' | 'off'(composer-markdown.js)
     OWN_MARKDOWN_KEY: 'museOwnMarkdown', // false なら自分のメッセージを Markdown として表示しない(既定は表示する。own-markdown.js)
     HIDE_APP_DOWNLOAD_KEY: 'museHideAppDownload', // true なら左下の「Museアプリをダウンロード」ボタンを隠す(既定は表示)
     BOOKMARK_SORT_KEY: 'museBookmarkSort', // 'chat'(会話ごと)| 'added'(追加した順)

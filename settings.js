@@ -52,6 +52,7 @@
   let chatWidth = 'default'; // 本文の幅
   let fontScale = 100; // 文字の大きさ(%)
   let lowConfirm = 10; // 残りがこの % 以下なら送信前に確認(0 でオフ)
+  let composerMd = 'preview'; // 入力中の Markdown の見え方('off' | 'preview' | 'highlight' | 'both')
   let badgePosMode = 'abs'; // オーバーレイの位置の保存方法 'abs' | 'rel'
   let shortcutKeys = {}; // 変更したショートカットのキー { id: code }
   let capturing = null; // キーの変更を待っているショートカットの id
@@ -280,6 +281,12 @@
       { value: '10', title: '残り 10% 以下で確認', example: '送信の前に「残り 8% です。送信しますか？」と確認します(送ったあと30分は聞きません)' },
       { value: '20', title: '残り 20% 以下で確認', example: '' },
     ], (v) => setLayout(MuseHelper.LOW_CONFIRM_KEY, Number(v))));
+    input.appendChild(radioCard('mdinput', '入力中の Markdown', [
+      { value: 'preview', title: '入力欄の上にプレビュー', example: '書式(# 見出し・- 箇条書き・**太字**・`コード` など)を使ったときだけ、入力欄の上に送ったあとの見た目を出します' },
+      { value: 'highlight', title: '入力欄の中で色付け', example: '記号は残したまま、記号を薄く、見出し・太字・リンク・コードなどに色を付けます(日本語の変換中は色を付けません)' },
+      { value: 'both', title: '両方', example: '入力欄の中で色付けし、上にプレビューも出します' },
+      { value: 'off', title: '表示しない', example: 'Muse の入力欄のまま' },
+    ], (v) => setLayout(MuseHelper.COMPOSER_MD_KEY, v)));
     body.appendChild(buildSnippetsSection());
     body.appendChild(buildShortcutsSection());
     body.appendChild(buildBookmarksSection());
@@ -1740,7 +1747,7 @@
     syncShortcuts(pane);
     syncBackup(pane);
     pane.querySelectorAll('[role="radio"]').forEach((r) => {
-      const cur = { mode: tsMode, format: tsFormat, sendkey: sendKey, width: chatWidth, scale: String(fontScale), lowconfirm: String(lowConfirm), badgepos: badgePosMode }[r.dataset.group];
+      const cur = { mode: tsMode, format: tsFormat, sendkey: sendKey, width: chatWidth, scale: String(fontScale), lowconfirm: String(lowConfirm), badgepos: badgePosMode, mdinput: composerMd }[r.dataset.group];
       r.setAttribute('aria-checked', String(r.dataset.value === cur));
     });
   }
@@ -1750,6 +1757,7 @@
     if (key === MuseHelper.CHAT_WIDTH_KEY) chatWidth = v;
     if (key === MuseHelper.FONT_SCALE_KEY) fontScale = v;
     if (key === MuseHelper.LOW_CONFIRM_KEY) lowConfirm = v;
+    if (key === MuseHelper.COMPOSER_MD_KEY) composerMd = v;
     if (key === MuseHelper.BADGE_POS_MODE_KEY) badgePosMode = v;
     syncAll(syncPane);
     try { chrome.storage.local.set({ [key]: v }); } catch (e) {}
@@ -1851,6 +1859,7 @@
     if (has(MuseHelper.FONT_SCALE_KEY)) fontScale = [80, 90, 110, 125].includes(v[MuseHelper.FONT_SCALE_KEY]) ? v[MuseHelper.FONT_SCALE_KEY] : 100;
     if (has(MuseHelper.BADGE_POS_MODE_KEY)) badgePosMode = v[MuseHelper.BADGE_POS_MODE_KEY] === 'rel' ? 'rel' : 'abs';
     if (has(MuseHelper.LOW_CONFIRM_KEY)) lowConfirm = [0, 5, 20].includes(v[MuseHelper.LOW_CONFIRM_KEY]) ? v[MuseHelper.LOW_CONFIRM_KEY] : 10;
+    if (has(MuseHelper.COMPOSER_MD_KEY)) composerMd = ['off', 'highlight', 'both'].includes(v[MuseHelper.COMPOSER_MD_KEY]) ? v[MuseHelper.COMPOSER_MD_KEY] : 'preview';
     if (has(MuseHelper.SHORTCUT_KEYS_KEY)) shortcutKeys = v[MuseHelper.SHORTCUT_KEYS_KEY] || {};
     if (has(MuseHelper.DRAFT_HISTORY_KEY)) draftHistory = v[MuseHelper.DRAFT_HISTORY_KEY] || {};
   }
@@ -1869,7 +1878,7 @@
   try {
     chrome.storage.local.get([TS_FMT_KEY, TS_MODE_KEY, MuseHelper.UPDATE_KEY, MuseHelper.USAGE_KEY, MuseHelper.HISTORY_KEY, MuseHelper.PACE_BADGE_KEY,
       MuseHelper.DRAFTS_KEY, MuseHelper.DRAFTS_ENABLED_KEY, MuseHelper.DEV_MODE_KEY, MuseHelper.ADVANCED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.SEND_KEY_KEY, MuseHelper.BOOKMARKS_KEY, MuseHelper.SNIPPETS_KEY, MuseHelper.ACTIVITY_KEY, MuseHelper.CHAT_WIDTH_KEY, MuseHelper.FONT_SCALE_KEY,
-      MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.UPDATER_KEY, MuseHelper.PROMPTS_KEY, MuseHelper.MUTED_CHATS_KEY, MuseHelper.THREAD_NAMES_KEY, ...Object.keys(prefs)], (v) => {
+      MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.COMPOSER_MD_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.UPDATER_KEY, MuseHelper.PROMPTS_KEY, MuseHelper.MUTED_CHATS_KEY, MuseHelper.THREAD_NAMES_KEY, ...Object.keys(prefs)], (v) => {
       mutedChats = (v && v[MuseHelper.MUTED_CHATS_KEY]) || [];
       threadNames = (v && v[MuseHelper.THREAD_NAMES_KEY]) || {};
       promptCount = ((v && v[MuseHelper.PROMPTS_KEY]) || []).length;
@@ -1901,7 +1910,7 @@
         if (changes[TS_MODE_KEY]) tsMode = normMode(changes[TS_MODE_KEY].newValue);
         syncAll(syncPane);
       }
-      const lk = [MuseHelper.CHAT_WIDTH_KEY, MuseHelper.FONT_SCALE_KEY, MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY];
+      const lk = [MuseHelper.CHAT_WIDTH_KEY, MuseHelper.FONT_SCALE_KEY, MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.COMPOSER_MD_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY];
       if (area === 'local' && lk.some((k) => changes[k])) {
         const v = {};
         for (const k of lk) if (changes[k]) v[k] = changes[k].newValue;
