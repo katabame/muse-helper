@@ -19,6 +19,7 @@
   let checking = false;
   let usage = null; // content.js が保存する使用率 { used, reset, at, tier, ... }
   let history = []; // 使用率の記録 [{ used, at }]
+  let measure = null; // 1% あたりのトークン数の実測(token-measure.js)
   let weeks = {}; // 週ごとの使用率 { [週の始まり]: { end, used, pts } }
   let autoStatus = null; // usage-main.js からの自動更新の状態 { auto, lastFetchAt, lastError, intervalMs }
   let showPace = true; // オーバーレイに使用ペースを表示するか
@@ -429,12 +430,42 @@
 
   const TOKEN_ROWS = [
     ['week', '1週間のトークン数'],
+    ['measured', '実測した1週間のトークン数'],
     ['left', '残り'],
     ['used', '使った量'],
     ['avg', '平均ペース'],
     ['budget', 'リセットまでに使える量'],
     ['extra', '追加のトークン'],
   ];
+  // 実測: 「/status」の累計の差があればそれを、なければ返信のトークン数を足した値(最近の10回の中央値)を出す
+  function syncMeasured(set) {
+    const M = MuseHelper;
+    const when = (t) => M.fullDate(t, tsFormat === '12');
+    const remain = usage && Number.isFinite(usage.used) ? Math.max(0, 100 - usage.used) : null;
+    const leftText = (per) => (remain != null ? `・実測での残り 約${M.tokenText(per * remain)}` : '');
+    const st = M.measureFromStatus(measure);
+    if (st && st.per) {
+      set('measured', `約${M.tokenText(st.per * 100)}`,
+        `「/status」の累計から: ${when(st.from)}〜${when(st.to)}に使用率が ${st.du}% 上がり、${M.tokenText(st.dt)}トークン使いました。` +
+        `1% あたり 約${M.tokenText(st.per)}(使用率は 1% 単位のため、幅は 約${M.tokenText(st.lo)}〜${M.tokenText(st.hi)})${leftText(st.per)}`);
+      return;
+    }
+    const hint = st && st.pending
+      ? `「/status」: ${when(st.pending.from)}から使用率が ${st.pending.du}% 上がり、${M.tokenText(st.pending.dt)}トークン使いました。使用率が 5% ほど上がってから、もう一度「/status」と送ると測れます`
+      : 'チャットで「/status」と送り、使用率が 5% ほど上がってからもう一度送ると、その間の累計の差から測れます';
+    const samples = ((measure && measure.samples) || []).filter((x) => x.pct > 0 && x.tokens > 0).slice(-10);
+    const seg = measure && measure.seg;
+    const now = seg && !seg.broken && seg.n ? `(測定中: この 1% で ${M.tokenText(seg.tokens)}・${seg.n}件)` : '';
+    if (!samples.length) {
+      set('measured', '—', `${hint}。「/usage on」にしておくと、返信の下に出るトークン数からも測ります${now}`);
+      return;
+    }
+    const per = samples.map((x) => x.tokens / x.pct).sort((a, b) => a - b);
+    const mid = per.length % 2 ? per[(per.length - 1) / 2] : (per[per.length / 2 - 1] + per[per.length / 2]) / 2;
+    set('measured', `約${M.tokenText(mid * 100)}`,
+      `返信のトークン数から: 1% あたり 約${M.tokenText(mid)}(${samples.length}回の中央値)${leftText(mid)}${now}。` +
+      `サブエージェントやほかの端末で使った分は数えられないため、少なめに出ることがあります。${hint}`);
+  }
   function syncTokens(pane, f) {
     const M = MuseHelper;
     const get = (key) => pane.querySelector('.muse-helper-tok-' + key);
@@ -445,6 +476,7 @@
       r.querySelector('.muse-helper-pace-value').textContent = value;
       r.querySelector('.text-caption-1').textContent = sub;
     };
+    syncMeasured(set);
     const wk = M.weeklyTokens(usage);
     set('extra', usage && usage.extra ? `残り${usage.extra}` : '—', 'Muse の設定画面の「追加のトークン」の表示のままです', !!(usage && usage.extra));
     if (!wk || !usage || !Number.isFinite(usage.used)) {
@@ -1977,7 +2009,7 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   try {
-    chrome.storage.local.get([TS_FMT_KEY, TS_MODE_KEY, MuseHelper.UPDATE_KEY, MuseHelper.USAGE_KEY, MuseHelper.HISTORY_KEY, MuseHelper.WEEKS_KEY, MuseHelper.PACE_BADGE_KEY,
+    chrome.storage.local.get([TS_FMT_KEY, TS_MODE_KEY, MuseHelper.UPDATE_KEY, MuseHelper.USAGE_KEY, MuseHelper.HISTORY_KEY, MuseHelper.WEEKS_KEY, MuseHelper.TOKEN_MEASURE_KEY, MuseHelper.PACE_BADGE_KEY,
       MuseHelper.DRAFTS_KEY, MuseHelper.DRAFTS_ENABLED_KEY, MuseHelper.DEV_MODE_KEY, MuseHelper.ADVANCED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.SEND_KEY_KEY, MuseHelper.BOOKMARKS_KEY, MuseHelper.SNIPPETS_KEY, MuseHelper.ACTIVITY_KEY, MuseHelper.CHAT_WIDTH_KEY, MuseHelper.FONT_SCALE_KEY,
       MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.COMPOSER_MD_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.UPDATER_KEY, MuseHelper.PROMPTS_KEY, MuseHelper.MUTED_CHATS_KEY, MuseHelper.THREAD_NAMES_KEY, ...Object.keys(prefs)], (v) => {
       mutedChats = (v && v[MuseHelper.MUTED_CHATS_KEY]) || [];
@@ -2002,6 +2034,7 @@
       usage = (v && v[MuseHelper.USAGE_KEY]) || null;
       history = (v && Array.isArray(v[MuseHelper.HISTORY_KEY]) && v[MuseHelper.HISTORY_KEY]) || [];
       weeks = (v && v[MuseHelper.WEEKS_KEY]) || {};
+      measure = (v && v[MuseHelper.TOKEN_MEASURE_KEY]) || null;
       update = (v && v[MuseHelper.UPDATE_KEY]) || null;
       updater = (v && v[MuseHelper.UPDATER_KEY]) || null;
       syncAll(syncPane);
@@ -2076,7 +2109,8 @@
         showPace = changes[MuseHelper.PACE_BADGE_KEY].newValue !== false;
         syncAll(syncPace);
       }
-      if (area === 'local' && (changes[MuseHelper.USAGE_KEY] || changes[MuseHelper.HISTORY_KEY] || changes[MuseHelper.WEEKS_KEY])) {
+      if (area === 'local' && (changes[MuseHelper.USAGE_KEY] || changes[MuseHelper.HISTORY_KEY] || changes[MuseHelper.WEEKS_KEY] || changes[MuseHelper.TOKEN_MEASURE_KEY])) {
+        if (changes[MuseHelper.TOKEN_MEASURE_KEY]) measure = changes[MuseHelper.TOKEN_MEASURE_KEY].newValue || null;
         if (changes[MuseHelper.USAGE_KEY]) usage = changes[MuseHelper.USAGE_KEY].newValue || null;
         if (changes[MuseHelper.HISTORY_KEY]) history = changes[MuseHelper.HISTORY_KEY].newValue || [];
         if (changes[MuseHelper.WEEKS_KEY]) weeks = changes[MuseHelper.WEEKS_KEY].newValue || {};
