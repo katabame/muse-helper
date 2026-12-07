@@ -4,7 +4,7 @@
 
 [インストール](#インストール) · [更新](#更新) · [機能](#機能) · [仕組みと制約](#仕組みと制約)
 
-<img width="944" height="905" alt="Muse Helper を入れた muse.ai の画面。右上に週間使用率のバッジ、会話の右端にミニマップが表示されている" src="https://github.com/user-attachments/assets/233b3f1a-b2b3-4b2d-9ca0-0ba893368784" />
+<img width="939" height="894" alt="image" src="https://github.com/user-attachments/assets/bd9da8eb-790d-48e4-85af-3e2c821f468f" />
 
 ## インストール
 
