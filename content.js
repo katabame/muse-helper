@@ -31,7 +31,6 @@
       --mhb-ok: #6ee7a0; --mhb-warn: #fbbf24; --mhb-bad: #f87171; --mhb-link: #93c5fd; --mhb-paused: #c4b5fd; --mhb-caution: #fcd34d; }`;
   document.documentElement.appendChild(badgeStyle);
   let showPace = true; // オーバーレイに使用ペースの行を出すか(設定画面で切り替え)
-  let manualTokens = 0; // 設定画面で手で入れた1週間のトークン数(0 ならプランの目安)
   let badgeTokens = true; // バッジの1行目に残りのトークン数を出すか(設定画面で切り替え。マウスを乗せたときの説明には出す)
 
   // ---------- 読み取り ----------
@@ -377,7 +376,7 @@
     a.style.color = color;
     const b = document.createElement('span');
     // 1週間のトークン数の目安が分かれば、残りをトークン数でも出す(使用率が整数なので「約」)
-    const wk = badgeTokens && MuseHelper.weeklyTokens(state, manualTokens);
+    const wk = badgeTokens && MuseHelper.weeklyTokens(state);
     b.textContent = `${wk ? `・約${MuseHelper.tokenText(wk.total * remain / 100)}トークン` : ''}  (${state.used}% 使用済み)`;
     b.style.cssText = 'font-weight:400;font-size:11px;opacity:.8';
     big.append(a, b);
@@ -434,7 +433,7 @@
       ? `自動更新: 有効(${Math.round(autoStatus.intervalMs / 60000)}分ごと)` +
         (autoStatus.lastError ? `\n  前回の取得に失敗: ${autoStatus.lastError}` : '')
       : '自動更新: 停止中(設定画面の「一般」を一度開くと始まり、次からはページを開くだけで自動更新します)';
-    const wkTip = MuseHelper.weeklyTokens(state, manualTokens);
+    const wkTip = MuseHelper.weeklyTokens(state);
     el.title =
       `${state.label || '週間使用量'}\n` +
       (wkTip ? `トークン: 残り 約${MuseHelper.tokenText(wkTip.total * Math.max(0, 100 - state.used) / 100)}・使用 約${MuseHelper.tokenText(wkTip.total * state.used / 100)}\n` : '') +
@@ -608,10 +607,9 @@
   }
 
   try {
-    chrome.storage.local.get([STORE_KEY, POS_KEY, POS_MODE_KEY, HISTORY_KEY, PACE_BADGE_KEY, COMPACT_KEY, MuseHelper.UPDATE_KEY, MuseHelper.UPDATER_KEY, MuseHelper.WEEKLY_TOKENS_KEY, MuseHelper.BADGE_TOKENS_KEY], (v) => {
+    chrome.storage.local.get([STORE_KEY, POS_KEY, POS_MODE_KEY, HISTORY_KEY, PACE_BADGE_KEY, COMPACT_KEY, MuseHelper.UPDATE_KEY, MuseHelper.UPDATER_KEY, MuseHelper.BADGE_TOKENS_KEY], (v) => {
       badgeTokens = !(v && v[MuseHelper.BADGE_TOKENS_KEY] === false);
       showPace = !(v && v[PACE_BADGE_KEY] === false);
-      manualTokens = Number(v && v[MuseHelper.WEEKLY_TOKENS_KEY]) || 0;
       compact = !!(v && v[COMPACT_KEY]);
       if (v && v[STORE_KEY]) state = v[STORE_KEY];
       if (v && Array.isArray(v[HISTORY_KEY])) history = v[HISTORY_KEY];
@@ -632,14 +630,13 @@
       if (changes[PACE_BADGE_KEY]) showPace = changes[PACE_BADGE_KEY].newValue !== false;
       if (changes[COMPACT_KEY]) compact = !!changes[COMPACT_KEY].newValue;
       if (changes[MuseHelper.BADGE_TOKENS_KEY]) badgeTokens = changes[MuseHelper.BADGE_TOKENS_KEY].newValue !== false;
-      if (changes[MuseHelper.WEEKLY_TOKENS_KEY]) manualTokens = Number(changes[MuseHelper.WEEKLY_TOKENS_KEY].newValue) || 0;
       // ほかのタブで動かしたとき・保存方法を変えたとき
       if (changes[POS_KEY] || changes[POS_MODE_KEY]) {
         if (changes[POS_KEY]) pos = changes[POS_KEY].newValue || null;
         if (changes[POS_MODE_KEY]) posMode = changes[POS_MODE_KEY].newValue === 'rel' ? 'rel' : 'abs';
         applyPos();
       }
-      if (el && (changes[MuseHelper.UPDATE_KEY] || changes[MuseHelper.UPDATER_KEY] || changes[STORE_KEY] || changes[HISTORY_KEY] || changes[TS_FMT_KEY] || changes[PACE_BADGE_KEY] || changes[COMPACT_KEY] || changes[MuseHelper.WEEKLY_TOKENS_KEY] || changes[MuseHelper.BADGE_TOKENS_KEY])) render();
+      if (el && (changes[MuseHelper.UPDATE_KEY] || changes[MuseHelper.UPDATER_KEY] || changes[STORE_KEY] || changes[HISTORY_KEY] || changes[TS_FMT_KEY] || changes[PACE_BADGE_KEY] || changes[COMPACT_KEY] || changes[MuseHelper.BADGE_TOKENS_KEY])) render();
     });
   } catch (e) {
     start();

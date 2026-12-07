@@ -50,21 +50,21 @@ globalThis.MuseHelper = (() => {
    *   { weekStart, resetAt, at, used, elapsed, target, diff, avg, recent }
    *   avg / recent は project() の結果に情報を足したもの、または { insufficient: '理由' }
    */
-  // ---------- トークン数(1週間のトークン数の目安から計算する) ----------
-  // Muse は使用率(%)しか出さないので、1週間のトークン数の目安を掛けて数にする。目安は公式の値ではなく、
-  // 外部の報告(無料プラン 1億・Power 5億・Maximum 30億)。設定画面で手で入れた値(museWeeklyTokens)があればそれを使う
+  // ---------- トークン数(1週間のトークン数から計算する) ----------
+  // Muse は使用率(%)しか出さないので、プランの1週間のトークン数を掛けて数にする。
+  // パワー 5億・マキシマム 30億は Muse の設定画面の「アップグレード」に書かれている値(official)。
+  // 無料プランの 1億は Muse には書かれておらず、外部の報告による値
   const PLAN_TOKENS = [
-    [/FREE|無料/i, 1e8, '無料プラン'],
-    [/POWER|パワー/i, 5e8, 'Power'],
-    [/MAX|マキシマム/i, 3e9, 'Maximum'],
+    [/FREE|無料/i, 1e8, '無料プラン', false],
+    [/POWER|パワー/i, 5e8, 'パワー', true],
+    [/MAX|マキシマム/i, 3e9, 'マキシマム', true],
   ];
-  // { total, manual, plan } か null(プランが分からず、手で入れた値もない)
-  function weeklyTokens(state, manual) {
-    if (Number.isFinite(manual) && manual > 0) return { total: manual, manual: true, plan: '' };
+  // { total, plan, official } か null(プランが分からない)
+  function weeklyTokens(state) {
     const t = state && state.tier;
     if (!t) return null;
     const s = `${t.code || ''} ${t.name || ''}`;
-    for (const [re, total, plan] of PLAN_TOKENS) if (re.test(s)) return { total, manual: false, plan };
+    for (const [re, total, plan, official] of PLAN_TOKENS) if (re.test(s)) return { total, plan, official };
     return null;
   }
   // 「7,200万」「1億」「2.5億」「8,000」
@@ -74,17 +74,6 @@ globalThis.MuseHelper = (() => {
     if (n >= 1e8) return `${Number((n / 1e8).toFixed(n >= 1e9 ? 1 : 2))}億`;
     if (n >= 1e4) return `${Math.round(n / 1e4).toLocaleString()}万`;
     return Math.round(n).toLocaleString();
-  }
-  // 「1億」「5000万」「2.5億」「100,000,000」を数にする(読めなければ NaN、空なら 0)
-  function parseTokens(s) {
-    const t = String(s || '').replace(/[,，\s]/g, '').replace(/トークン$/, '')
-      .replace(/[０-９．]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
-    if (!t) return 0;
-    let n = 0, rest = t, m;
-    if ((m = /^([\d.]+)億(.*)$/.exec(rest))) { n += Number(m[1]) * 1e8; rest = m[2]; }
-    if ((m = /^([\d.]+)万(.*)$/.exec(rest))) { n += Number(m[1]) * 1e4; rest = m[2]; }
-    if (rest) { if (!/^[\d.]+$/.test(rest)) return NaN; n += Number(rest); }
-    return Number.isFinite(n) ? Math.round(n) : NaN;
   }
 
   function forecast(state, history, now) {
@@ -669,7 +658,6 @@ globalThis.MuseHelper = (() => {
     MINIMAP_KEY: 'museMinimap', // false なら会話の右端にミニマップを出さない(既定は出す)
     COMPOSER_MD_KEY: 'museComposerMarkdown', // 入力中の Markdown の見え方 'preview'(既定)| 'highlight' | 'both' | 'off'(composer-markdown.js)
     BADGE_TOKENS_KEY: 'museBadgeTokens', // false ならバッジの1行目に残りのトークン数を出さない(既定は出す)
-    WEEKLY_TOKENS_KEY: 'museWeeklyTokens', // 手で入れた1週間のトークン数(数。なければプランの目安。common.js の weeklyTokens)
     OWN_MARKDOWN_KEY: 'museOwnMarkdown', // false なら自分のメッセージを Markdown として表示しない(既定は表示する。own-markdown.js)
     HIDE_APP_DOWNLOAD_KEY: 'museHideAppDownload', // true なら左下の「Museアプリをダウンロード」ボタンを隠す(既定は表示)
     BOOKMARK_SORT_KEY: 'museBookmarkSort', // 'chat'(会話ごと)| 'added'(追加した順)
@@ -765,7 +753,7 @@ globalThis.MuseHelper = (() => {
     resetDate, forecast, severity, when, projText,
     composerInput, chatInput, composerLayout, charCount,
     PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, mdStamp, mdMessage, mdDocument, saveMarkdown, toast, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
-    shortDate, fullDate, showText, weeklyTokens, tokenText, parseTokens,
+    shortDate, fullDate, showText, weeklyTokens, tokenText,
     FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, threadRowName, threadDisplayName, isThreadPath, everyTick,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)
     fmt12: () => document.documentElement.getAttribute('data-muse-ts-format') === '12',
