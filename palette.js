@@ -164,6 +164,7 @@ MuseHelper.feature('palette', () => {
       { id: 'bookmarks', sc: 'bookmarks', title: 'ブックマークの一覧を開く', kw: 'ぶっくまーく いちらん', ok: () => !!M.bookmarks, run: () => M.bookmarks.open() },
       { id: 'drafts', sc: 'drafts', title: '下書きの一覧を開く', kw: 'したがき いちらん', ok: () => !!M.draftList, run: () => M.draftList.open() },
       { id: 'snippet', sc: 'snippet', title: '定型文を挿入する', kw: 'ていけいぶん そうにゅう てんぷれーと', ok: () => !!M.snippets && !!M.composerInput(), run: () => M.snippets.open() },
+      { id: 'toc', sc: 'toc', title: '自分の質問の目次を開く', kw: 'もくじ じぶん しつもん いちらん めっせーじ toc', ok: () => !!M.toc, run: () => M.toc.open() },
       { id: 'search', sc: 'search', title: '会話内を検索する', kw: 'かいわない けんさく さがす search', ok: () => !!M.search, run: () => M.search.open() },
       { id: 'latest', sc: 'latest', title: '最新のメッセージへ移動する', kw: 'さいしん めっせーじ いちばんした', ok: () => !!M.keys && M.messages().length > 0, run: () => M.keys.latest() },
       { id: 'focus', sc: 'focus', title: '入力欄にフォーカスする', kw: 'にゅうりょくらん ふぉーかす', ok: () => !!M.keys && !!M.composerInput(), run: () => M.keys.focus() },

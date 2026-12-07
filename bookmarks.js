@@ -5,6 +5,7 @@
 // - 本文は書式ごと保存し(許可したタグだけの木構造)、読み込まれていないメッセージでもパネルで全文を読める
 // - 一覧の下の「ダイジェスト書き出し」で、ブックマークした発言だけを1つの Markdown にする(絞り込み中は、出ている分だけ)
 // - 読み込まれていないメッセージへ移動するときは、見つかるまで会話を上へ読み込む(設定でオフにできる)
+// - タグ(「あとで読む」「重要」「アイデア」「済み」)を付けられ、一覧の上のタグで絞り込める(tags: [タグの id])
 MuseHelper.feature('bookmarks', () => {
   'use strict';
   const M = MuseHelper;
@@ -19,7 +20,7 @@ MuseHelper.feature('bookmarks', () => {
   const SVG = 'http://www.w3.org/2000/svg';
   const STAR = 'M12 3.6l2.55 5.17 5.7.83-4.12 4.02.97 5.68L12 16.62l-5.1 2.68.97-5.68L3.75 9.6l5.7-.83z';
 
-  let marks = {}; // { [メッセージID]: { path, title, text, body, len, at, user, savedAt, memo } }
+  let marks = {}; // { [メッセージID]: { path, title, text, body, len, at, user, savedAt, memo, tags } }
   let viewing = null; // 全文を表示中のブックマーク ID
   let autoLoad = true; // 読み込まれていないメッセージへ移動するとき、過去のメッセージを自動で読み込む
   let loading = null; // 自動で読み込み中 { id, count, still, timer }
@@ -30,6 +31,11 @@ MuseHelper.feature('bookmarks', () => {
   let names = {}; // { [会話のパス]: サイドバーでの名前 }
   let loaded = false;
   let note = ''; // パネルに出す一時的なお知らせ
+  let tagFilter = ''; // 一覧をこのタグで絞り込む(空ならすべて)
+  let tagging = null; // タグを選んでいるブックマーク ID
+  // タグ: [id, 名前, 色](色は明暗どちらの地でも読める濃さ)
+  const TAGS = [['later', 'あとで読む', '#2a78d6'], ['important', '重要', '#dc2626'], ['idea', 'アイデア', '#16a34a'], ['done', '済み', '#78716c']];
+  const tagsOf = (b) => (Array.isArray(b && b.tags) ? b.tags.filter((t) => TAGS.some(([id]) => id === t)) : []);
 
   const style = document.createElement('style');
   style.textContent = `
@@ -120,6 +126,17 @@ MuseHelper.feature('bookmarks', () => {
     #${PANEL} .bm-partial { margin: 0 10px 10px; font-size: 11px; opacity: .6; }
     #${PANEL} .bm-feed-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 0; font-size: 15px; font-weight: 700; line-height: 1.4; word-break: break-word; }
     #${PANEL} .bm-feed-head img { width: 32px; height: 32px; flex: none; object-fit: contain; }
+    #${PANEL} .bm-tags { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 10px 8px 14px; }
+    #${PANEL} .bm-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; font-size: 11px; line-height: 18px;
+      border-radius: 999px; border: 1px solid rgba(128,128,128,.35); }
+    #${PANEL} .bm-chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--bm-tag, transparent); }
+    #${PANEL} .bm-chip.bm-all::before { display: none; }
+    #${PANEL} button.bm-chip:hover { background: rgba(128,128,128,.14); }
+    #${PANEL} button.bm-chip[aria-pressed="true"] { border-color: var(--bm-tag, #2a78d6); background: rgba(128,128,128,.16); font-weight: 600; }
+    #${PANEL} .bm-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+    #${PANEL} .bm-chips .bm-chip { border: 0; padding: 0 6px 0 4px; background: rgba(128,128,128,.12); }
+    #${PANEL} .bm-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 8px 6px; padding: 6px 8px;
+      border-radius: 8px; background: rgba(128,128,128,.08); font-size: 11px; }
     #${PANEL} .bm-imgs { display: flex; flex-direction: column; gap: 8px; padding: 0 10px 12px; }
     #${PANEL} .bm-imgs img { display: block; max-width: 100%; height: auto; border-radius: 10px; border: 1px solid rgba(128,128,128,.2); }
   `;
@@ -136,6 +153,7 @@ MuseHelper.feature('bookmarks', () => {
   }
   const pencil = () => M.icon('M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', { strokeWidth: 1.8 });
   const cross = () => M.icon(M.ICON_CROSS);
+  const tagIcon = () => M.icon('M3 12V4h8l10 10-8 8zM7.5 7.5h.01', { strokeWidth: 1.8 });
   const docIcon = () => M.icon('M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5', { strokeWidth: 1.7 });
   const reuseIcon = () => M.icon('M5 4h14v12H5zM8 8h8M8 12h5M12 16v5M9.5 18.5h5', { strokeWidth: 1.7 });
   const el = M.el;
@@ -796,7 +814,7 @@ MuseHelper.feature('bookmarks', () => {
       render();
     });
     tools.append(q, so);
-    p.append(head, tools, el('div', 'bm-body'), digestBar());
+    p.append(head, tools, el('div', 'bm-tags'), el('div', 'bm-body'), digestBar());
     document.body.appendChild(p);
     M.avoidBadge(p);
     render();
@@ -806,6 +824,7 @@ MuseHelper.feature('bookmarks', () => {
     const p = panel();
     editing = null;
     viewing = null;
+    tagging = null;
     stopLoad();
     if (p) p.remove();
     note = '';
@@ -816,7 +835,8 @@ MuseHelper.feature('bookmarks', () => {
   function matched() {
     const list = Object.entries(marks).map(([id, b]) => ({ id, ...b }));
     const q = query.trim().toLowerCase();
-    return q ? list.filter((b) => `${b.headline || ''}\n${b.body ? flat(b.body) : b.text}\n${b.memo || ''}\n${b.title || ''}\n${names[b.path] || ''}`.toLowerCase().includes(q)) : list;
+    const tagged = tagFilter ? list.filter((b) => tagsOf(b).includes(tagFilter)) : list;
+    return q ? tagged.filter((b) => `${b.headline || ''}\n${b.body ? flat(b.body) : b.text}\n${b.memo || ''}\n${b.title || ''}\n${names[b.path] || ''}`.toLowerCase().includes(q)) : tagged;
   }
 
   function render() {
@@ -830,8 +850,9 @@ MuseHelper.feature('bookmarks', () => {
     if (viewing && !marks[viewing]) viewing = null;
     p.classList.toggle('bm-wide', !!viewing);
     p.querySelector('.bm-tools').style.display = viewing ? 'none' : '';
+    renderTagFilter(p.querySelector('.bm-tags'), list.length);
     p.querySelector('.bm-digest').style.display = viewing || !shown.length ? 'none' : '';
-    p.querySelector('.bm-digest span').textContent = `ダイジェスト書き出し(${query.trim() ? '絞り込み中の ' : ''}${shown.length}件)`;
+    p.querySelector('.bm-digest span').textContent = `ダイジェスト書き出し(${query.trim() || tagFilter ? '絞り込み中の ' : ''}${shown.length}件)`;
     if (loading) {
       const n = el('div', 'bm-note', `過去のメッセージを読み込んでいます…(読み込み済み ${loading.count} 件)`);
       const stop = el('button', 'bm-btn', '中止');
@@ -877,6 +898,11 @@ MuseHelper.feature('bookmarks', () => {
         go.append(el('div', 'bm-text', (isFeed(b) && b.headline) || b.text || '(本文なし)'),
           el('div', 'bm-meta', [sort === 'added' ? chatName(b) : '', b.at ? M.when(b.at, fmt12, true) : '時刻不明', isFeed(b) ? '' : b.user ? '自分' : b.agent || M.otherName()].filter(Boolean).join(' ・ ')));
         if (b.memo && editing !== b.id) go.appendChild(el('div', 'bm-memo', b.memo));
+        if (tagsOf(b).length) {
+          const chips = el('div', 'bm-chips');
+          for (const t of tagsOf(b)) chips.appendChild(chip(t));
+          go.appendChild(chips);
+        }
         go.addEventListener('click', () => jump(b.id));
         if (editing === b.id) {
           // メモの編集(Enter で保存、Esc で取り消し、欄の外を押しても保存)
@@ -933,7 +959,16 @@ MuseHelper.feature('bookmarks', () => {
         full.title = '全文を表示';
         full.appendChild(docIcon());
         full.addEventListener('click', () => view(b.id, ''));
+        const tagBtn = el('button', 'bm-del');
+        tagBtn.type = 'button';
+        tagBtn.setAttribute('aria-label', 'タグを付ける');
+        tagBtn.setAttribute('aria-expanded', String(tagging === b.id));
+        tagBtn.title = 'タグを付ける';
+        tagBtn.appendChild(tagIcon());
+        tagBtn.addEventListener('click', () => { tagging = tagging === b.id ? null : b.id; render(); });
+        if (tagging === b.id) tagBtn.style.opacity = '1';
         const actions = el('div', 'bm-actions');
+        actions.append(tagBtn);
         if (isFeed(b)) actions.append(edit, del); // 押すと全文を表示するので、全文のボタンは出さない
         else actions.append(full, edit, del);
         // 自分の発言は、定型文の追加のフォーム(設定画面)に入れて登録できる
@@ -951,8 +986,70 @@ MuseHelper.feature('bookmarks', () => {
         }
         row.append(go, actions);
         body.appendChild(row);
+        if (tagging === b.id) body.appendChild(tagPicker(b));
       }
     }
+  }
+
+  // ---------- タグ ----------
+  function chip(id, button) {
+    const t = TAGS.find(([x]) => x === id);
+    const c = el(button ? 'button' : 'span', 'bm-chip', t ? t[1] : id);
+    if (t) c.style.setProperty('--bm-tag', t[2]);
+    if (button) c.type = 'button';
+    return c;
+  }
+  // 一覧の上の絞り込み(タグが1つでも付いているときだけ出す)
+  function renderTagFilter(box, total) {
+    box.textContent = '';
+    const counts = Object.fromEntries(TAGS.map(([id]) => [id, 0]));
+    for (const b of Object.values(marks)) for (const t of tagsOf(b)) counts[t]++;
+    if (tagFilter && !counts[tagFilter]) tagFilter = '';
+    if (viewing || !total || !Object.values(counts).some((n) => n)) { box.style.display = 'none'; return; }
+    box.style.display = '';
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-label', 'タグで絞り込む');
+    const all = chip('', true);
+    all.classList.add('bm-all');
+    all.textContent = 'すべて';
+    all.setAttribute('aria-pressed', String(!tagFilter));
+    all.addEventListener('click', () => { tagFilter = ''; render(); });
+    box.appendChild(all);
+    for (const [id, name] of TAGS) {
+      if (!counts[id]) continue;
+      const c = chip(id, true);
+      c.textContent = `${name} ${counts[id]}`;
+      c.setAttribute('aria-pressed', String(tagFilter === id));
+      c.addEventListener('click', () => { tagFilter = tagFilter === id ? '' : id; render(); });
+      box.appendChild(c);
+    }
+  }
+  // ブックマークの下に出す、タグを付け外しするボタンの列
+  function tagPicker(b) {
+    const box = el('div', 'bm-picker');
+    box.appendChild(el('span', '', 'タグ:'));
+    for (const [id] of TAGS) {
+      const c = chip(id, true);
+      const on = tagsOf(b).includes(id);
+      c.setAttribute('aria-pressed', String(on));
+      c.title = on ? 'このタグを外す' : 'このタグを付ける';
+      c.addEventListener('click', () => {
+        const m = marks[b.id];
+        if (!m) return;
+        const cur = tagsOf(m);
+        const next = cur.includes(id) ? cur.filter((x) => x !== id) : TAGS.map(([x]) => x).filter((x) => x === id || cur.includes(x));
+        if (next.length) m.tags = next; else delete m.tags;
+        save();
+        render();
+      });
+      box.appendChild(c);
+    }
+    const close = el('button', 'bm-btn', '閉じる');
+    close.type = 'button';
+    close.style.marginLeft = 'auto';
+    close.addEventListener('click', () => { tagging = null; render(); });
+    box.appendChild(close);
+    return box;
   }
 
   // ---------- 全文の表示 ----------

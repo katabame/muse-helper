@@ -403,8 +403,12 @@ globalThis.MuseHelper = (() => {
     const md = `${d.getMonth() + 1}月${d.getDate()}日`;
     return d.getFullYear() === new Date(now).getFullYear() ? md : `${d.getFullYear()}年${md}`;
   }
-  // 「2026/12/6 15:30」
-  const fullDate = (t) => { const d = new Date(t); return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d.getHours()}:${pad(d.getMinutes())}`; };
+  // 「2026/12/6 15:30」(fmt12 なら「2026/12/6 3:30 pm」)
+  const fullDate = (t, fmt12 = false) => {
+    const d = new Date(t), h = d.getHours();
+    const clock = fmt12 ? `${h % 12 || 12}:${pad(d.getMinutes())} ${h < 12 ? 'am' : 'pm'}` : `${h}:${pad(d.getMinutes())}`;
+    return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${clock}`;
+  };
   // Muse(React)が管理する要素の文字は書き換えず、隠して ::after で label を出す(同じなら何もしない)
   function showText(cell, label) {
     if (cell.dataset.mhText === label) return;
@@ -449,11 +453,12 @@ globalThis.MuseHelper = (() => {
     { id: 'snippet', code: 'KeyT', title: '定型文を挿入' },
     { id: 'bookmarks', code: 'KeyB', title: 'ブックマークの一覧を開く/閉じる' },
     { id: 'drafts', code: 'KeyR', title: '下書きの一覧を開く/閉じる' },
+    { id: 'toc', code: 'KeyO', title: '自分の質問の目次を開く/閉じる', sub: '開いている会話の、自分が送ったメッセージの冒頭を並べます' },
     { id: 'help', code: 'Slash', title: 'ショートカットの一覧を表示' },
   ];
   // ショートカットのうち、機能ごとのオン/オフ(上級者モード)の対象の機能を使うもの: { ショートカットの id: MuseHelper の入口の名前 }。
   // その機能をオフにしているとき(入口がないとき)は、キーを奪わず、一覧や設定画面にも出さない
-  const SHORTCUT_NEEDS = { backChat: 'chatNav', prevChat: 'chatNav', nextChat: 'chatNav', palette: 'palette', search: 'search', snippet: 'snippets', bookmarks: 'bookmarks', drafts: 'draftList' };
+  const SHORTCUT_NEEDS = { backChat: 'chatNav', prevChat: 'chatNav', nextChat: 'chatNav', palette: 'palette', search: 'search', snippet: 'snippets', bookmarks: 'bookmarks', drafts: 'draftList', toc: 'toc' };
   // KeyboardEvent.code を表示用の文字に(KeyS → S、Digit1 → 1、ArrowUp → ↑)
   function keyLabel(code) {
     const named = { ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Slash: '/', Period: '.', Comma: ',',
@@ -477,6 +482,50 @@ globalThis.MuseHelper = (() => {
       setter.call(t, value.slice(0, s) + text + value.slice(e));
       t.setSelectionRange(s + text.length, s + text.length);
       t.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+  }
+
+  // 週ごとの使用率の記録に1つ足した新しい記録を返す(変わらなければ同じもの)。
+  // start / end: その週の始まりとリセットの日時、used: 使用率、at: 読んだ時刻
+  const WEEKS_KEEP = 26, WEEK_PTS_MAX = 400;
+  function addWeekSample(weeks, start, end, used, at) {
+    if (!Number.isFinite(used) || !(at >= start && at < end)) return weeks;
+    const key = String(Math.round(start / 60000) * 60000);
+    const w = weeks[key] || { end, used: 0, pts: [] };
+    const h = Math.round(((at - start) / HOUR) * 10) / 10;
+    const last = w.pts[w.pts.length - 1];
+    if (last && last[1] === used) return weeks; // 同じ値は足さない(週の中の変化だけを残す)
+    if (last && used < last[1]) return weeks; // 週の途中で下がる値(リセットの前後のずれ)は使わない
+    const next = { end, used: Math.max(w.used, used), pts: [...w.pts, [h, used]].slice(-WEEK_PTS_MAX) };
+    const all = { ...weeks, [key]: next };
+    const keys = Object.keys(all).sort((a, b) => Number(a) - Number(b));
+    for (const k of keys.slice(0, Math.max(0, keys.length - WEEKS_KEEP))) delete all[k];
+    return all;
+  }
+
+  // 短い2音のチャイム(返信が書き終わったときの音。Web Audio で作るので音のファイルは使わない)。
+  // ページを一度も操作していないと Chrome が音を止めるので、鳴らせなかったら false
+  let audio = null;
+  async function chime() {
+    try {
+      audio = audio || new AudioContext();
+      if (audio.state === 'suspended') await audio.resume();
+      if (audio.state !== 'running') return false;
+      const t0 = audio.currentTime + 0.02;
+      [[880, 0], [1318.5, 0.16]].forEach(([f, d]) => {
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.type = 'sine';
+        o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t0 + d);
+        g.gain.exponentialRampToValueAtTime(0.18, t0 + d + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + d + 0.45);
+        o.connect(g).connect(audio.destination);
+        o.start(t0 + d);
+        o.stop(t0 + d + 0.5);
+      });
+      return true;
+    } catch (e) {
+      return false;
     }
   }
 
@@ -572,6 +621,9 @@ globalThis.MuseHelper = (() => {
     ['files-sort', 'ファイルの一覧', 'ライブラリのファイルの一覧の見出しを押して並べ替えます。最終変更日とタイプを日本語で表示します'],
     ['slash-commands', 'スラッシュコマンドの説明', '入力欄に「/」を入れたときに出るコマンドの一覧にある説明を日本語で表示します'],
     ['search-dates', 'Muse の検索の日付', 'Muse の検索(Ctrl+K)の結果の「Nov 25」のような日付を日本語で表示します'],
+    ['ja-labels', 'そのほかの英語の表示', '「/status」の結果の表・設定の「Passwords」・フィードの時刻の日時を日本語で表示します'],
+    ['quote', '引用して返信', 'メッセージの一部を選ぶと「引用」ボタンを出し、押すと入力欄に引用の形で入れます'],
+    ['toc', '自分の質問の目次', '開いている会話の、自分が送ったメッセージの冒頭を並べたパネル(Alt+O)'],
   ];
   // 保存された設定 { on, usageMin, ..., features } から、実際に使う値 { usageMin, ..., features } を返す
   function advanced(v) {
@@ -637,6 +689,7 @@ globalThis.MuseHelper = (() => {
     WHATS_NEW_KEY: 'museWhatsNew', // { from, to } 新しい版にしたあと、まだ見ていない変更点(background.js が更新時に設定し、whatsnew.js が閉じたら消す)
     USAGE_INTERVAL_ATTR: 'data-muse-helper-usage-interval', // 使用率の自動取得の間隔(ミリ秒)を usage-main.js(MAIN world)へ伝える属性
     HISTORY_KEY: 'museUsageHistory', // [{ used, at }, ...] 使用率の記録(直近ペースの計算用)
+    WEEKS_KEY: 'museUsageWeeks', // { [週の始まり(ms)]: { end, used, pts: [[週の始まりからの時間(h), 使用率]] } } 週ごとの使用率(最大26週。content.js が記録)
     BOOKMARKS_KEY: 'museBookmarks', // { [メッセージID]: { path, title, text, at, user, savedAt } }。フィードの記事は { [feed:記事の ID]: { kind: 'feed', unit, path: '/feed', headline, text, at, savedAt } }
     FEED_IMG_PREFIX: 'museFeedImg:', // + 記事の ID: { icon, images: [data URL] } ブックマークしたフィードの記事の画像(縮小したもの)
     SHORTCUTS_KEY: 'museShortcuts', // false ならキーボードショートカットを使わない(既定は使う)
@@ -646,6 +699,7 @@ globalThis.MuseHelper = (() => {
     REPLY_NOTIFY_KEY: 'museNotifyReply', // false なら返信の通知を出さない(既定は通知)
     MUTED_CHATS_KEY: 'museMutedChats', // [会話のパス] 返信の通知を出さない会話
     REPLY_PREVIEW_KEY: 'museNotifyReplyPreview', // true なら返信の通知に本文の冒頭を出す(既定は出さない)
+    REPLY_SOUND_KEY: 'museReplySound', // true なら相手の返信が書き終わったときに音を鳴らす(既定は鳴らさない。activity.js)
     SNIPPETS_KEY: 'museSnippets', // [{ id, title, text }] 定型文
     PROMPTS_KEY: 'musePromptHistory', // [{ text, at, chatPath }] 送信したプロンプト(新しい順。バックアップには入れない)
     PROMPTS_ENABLED_KEY: 'musePromptHistoryOn', // false なら送信したプロンプトを記録しない(既定は記録)
@@ -755,7 +809,7 @@ globalThis.MuseHelper = (() => {
     resetDate, forecast, severity, when, projText,
     composerInput, chatInput, composerLayout, charCount,
     PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, mdStamp, mdMessage, mdDocument, saveMarkdown, toast, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
-    shortDate, fullDate, showText, weeklyTokens, tokenText,
+    shortDate, fullDate, showText, weeklyTokens, tokenText, chime, addWeekSample,
     FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, threadRowName, threadDisplayName, isThreadPath, everyTick,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)
     fmt12: () => document.documentElement.getAttribute('data-muse-ts-format') === '12',
@@ -816,12 +870,12 @@ globalThis.MuseHelper = (() => {
     UPDATE_BACKUP_KEY, UPDATE_RESTORE_KEY];
   const backupKey = (k) => /^muse/.test(k) && !BACKUP_SKIP.includes(k);
   // 更新の間にも正しく変わりうるキー(中身が変わっても「更新前に戻す」かを聞かない。なくなったときは戻す)
-  const VOLATILE = [M.USAGE_KEY, M.HISTORY_KEY, M.ACTIVITY_KEY, M.DRAFTS_KEY, M.DRAFT_HISTORY_KEY, M.PALETTE_RECENT_KEY,
+  const VOLATILE = [M.USAGE_KEY, M.HISTORY_KEY, M.WEEKS_KEY, M.ACTIVITY_KEY, M.DRAFTS_KEY, M.DRAFT_HISTORY_KEY, M.PALETTE_RECENT_KEY,
     M.THREAD_NAMES_KEY, M.GUIDE_SEEN_KEY];
   // 利用者に見せる名前(ないキーは「そのほかの設定」にまとめる)
   const LABELS = {
     [M.DRAFTS_KEY]: '下書き', [M.DRAFT_HISTORY_KEY]: '以前の下書き', [M.BOOKMARKS_KEY]: 'ブックマーク', [M.SNIPPETS_KEY]: '定型文',
-    [M.ACTIVITY_KEY]: '利用の記録', [M.HISTORY_KEY]: '使用率の記録', [M.USAGE_KEY]: '使用率', [M.SHORTCUT_KEYS_KEY]: 'ショートカットのキー',
+    [M.ACTIVITY_KEY]: '利用の記録', [M.HISTORY_KEY]: '使用率の記録', [M.WEEKS_KEY]: '週ごとの使用率', [M.USAGE_KEY]: '使用率', [M.SHORTCUT_KEYS_KEY]: 'ショートカットのキー',
     [M.MUTED_CHATS_KEY]: '通知をミュートした会話', [M.ADVANCED_KEY]: '上級者モードの設定', [M.THREAD_NAMES_KEY]: '会話の名前', [M.PALETTE_RECENT_KEY]: 'コマンドパレットの履歴',
   };
   // 「ブックマーク・定型文・そのほかの設定 3項目」のように

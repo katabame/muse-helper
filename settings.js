@@ -19,6 +19,7 @@
   let checking = false;
   let usage = null; // content.js が保存する使用率 { used, reset, at, tier, ... }
   let history = []; // 使用率の記録 [{ used, at }]
+  let weeks = {}; // 週ごとの使用率 { [週の始まり]: { end, used, pts } }
   let autoStatus = null; // usage-main.js からの自動更新の状態 { auto, lastFetchAt, lastError, intervalMs }
   let showPace = true; // オーバーレイに使用ペースを表示するか
   let draftsEnabled = true; // 下書きの自動保存
@@ -39,6 +40,7 @@
     [MuseHelper.SUMMARY_PROMPT_KEY]: true,
     [MuseHelper.REPLY_NOTIFY_KEY]: true,
     [MuseHelper.REPLY_PREVIEW_KEY]: false,
+    [MuseHelper.REPLY_SOUND_KEY]: false,
     [MuseHelper.COLLAPSE_KEY]: false,
     [MuseHelper.HIDE_INVITE_KEY]: false,
     [MuseHelper.HIDE_APP_DOWNLOAD_KEY]: false,
@@ -371,6 +373,13 @@
       r.appendChild(el('div', 'muse-helper-pace-value flex items-center self-center ps-2 text-subheadline text-text-primary text-end'));
       tok.appendChild(r);
     });
+    // 週ごとの比較
+    wrap.appendChild(el('h3', 'text-subheadline-emphasized text-text-secondary mt-3 mb-1.5', '週ごとの比較'));
+    const wk = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
+    wk.appendChild(el('div', 'muse-helper-chart muse-helper-weeks px-3 pt-2 pb-2'));
+    wrap.appendChild(wk);
+    wrap.appendChild(el('div', 'px-3 pt-1.5 text-caption-1 text-text-secondary',
+      'この版を入れてから、使用率を読むたびに週ごとにまとめて記録します(最大26週)。それより前は、残っている使用率の記録(14日分)から作ります。'));
     wrap.appendChild(el('h3', 'text-subheadline-emphasized text-text-secondary mt-3 mb-1.5', 'トークン数(目安)'));
     wrap.appendChild(tok);
     wrap.appendChild(el('div', 'px-3 pt-1.5 text-caption-1 text-text-secondary',
@@ -441,7 +450,12 @@
   }
 
   function syncPace(pane) {
-    const chart = pane.querySelector('.muse-helper-chart');
+    const wkBox = pane.querySelector('.muse-helper-weeks');
+    if (wkBox) {
+      const f = MuseHelper.forecast(usage, history);
+      try { MuseHelper.settingsCharts.renderWeeks(wkBox, weeks, f && !f.resetPassed ? f.weekStart : null); } catch (e) { wkBox.textContent = ''; }
+    }
+    const chart = pane.querySelector('.muse-helper-chart:not(.muse-helper-weeks)');
     if (chart) {
       try { MuseHelper.settingsCharts.renderChart(chart, usage, history, tsFormat === '12'); } catch (e) { chart.textContent = ''; }
     }
@@ -1113,6 +1127,16 @@
     card.appendChild(divider());
     card.appendChild(prefSwitch(MuseHelper.REPLY_PREVIEW_KEY, '返信の通知に本文の冒頭を表示',
       'オフのときは「返信が届きました」とだけ表示します(通知は画面の端や通知センターに残ります)'));
+    card.appendChild(divider());
+    card.appendChild(prefSwitch(MuseHelper.REPLY_SOUND_KEY, '返信が書き終わったら音を鳴らす',
+      `${MuseHelper.otherName()}の返信が書き終わったら、短い音を鳴らします。muse.ai のタブを開いたまま別のことをしているとき向けです(ミュートした会話では鳴らしません)`));
+    card.appendChild(divider());
+    const sound = actionRow('muse-helper-sound-test', 'button', '音を試す', '返信が書き終わったときの音を鳴らします', async () => {
+      const ok = await MuseHelper.chime();
+      sound.querySelector('.text-caption-1').textContent = ok ? '鳴らしました。聞こえないときは、パソコンやタブの音量を確かめてください'
+        : '鳴らせませんでした。ページのどこかを一度押してから、もう一度試してください';
+    });
+    card.appendChild(sound);
     card.appendChild(divider());
     const test = actionRow('muse-helper-notify-test', 'button', 'テスト通知を送る', '通知が表示されるか確かめます', () => {
       const sub = test.querySelector('.text-caption-1');
@@ -1935,7 +1959,7 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   try {
-    chrome.storage.local.get([TS_FMT_KEY, TS_MODE_KEY, MuseHelper.UPDATE_KEY, MuseHelper.USAGE_KEY, MuseHelper.HISTORY_KEY, MuseHelper.PACE_BADGE_KEY,
+    chrome.storage.local.get([TS_FMT_KEY, TS_MODE_KEY, MuseHelper.UPDATE_KEY, MuseHelper.USAGE_KEY, MuseHelper.HISTORY_KEY, MuseHelper.WEEKS_KEY, MuseHelper.PACE_BADGE_KEY,
       MuseHelper.DRAFTS_KEY, MuseHelper.DRAFTS_ENABLED_KEY, MuseHelper.DEV_MODE_KEY, MuseHelper.ADVANCED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.SEND_KEY_KEY, MuseHelper.BOOKMARKS_KEY, MuseHelper.SNIPPETS_KEY, MuseHelper.ACTIVITY_KEY, MuseHelper.CHAT_WIDTH_KEY, MuseHelper.FONT_SCALE_KEY,
       MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.COMPOSER_MD_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.UPDATER_KEY, MuseHelper.PROMPTS_KEY, MuseHelper.MUTED_CHATS_KEY, MuseHelper.THREAD_NAMES_KEY, ...Object.keys(prefs)], (v) => {
       mutedChats = (v && v[MuseHelper.MUTED_CHATS_KEY]) || [];
@@ -1959,6 +1983,7 @@
       tsMode = normMode(v && v[TS_MODE_KEY]);
       usage = (v && v[MuseHelper.USAGE_KEY]) || null;
       history = (v && Array.isArray(v[MuseHelper.HISTORY_KEY]) && v[MuseHelper.HISTORY_KEY]) || [];
+      weeks = (v && v[MuseHelper.WEEKS_KEY]) || {};
       update = (v && v[MuseHelper.UPDATE_KEY]) || null;
       updater = (v && v[MuseHelper.UPDATER_KEY]) || null;
       syncAll(syncPane);
@@ -2033,9 +2058,10 @@
         showPace = changes[MuseHelper.PACE_BADGE_KEY].newValue !== false;
         syncAll(syncPace);
       }
-      if (area === 'local' && (changes[MuseHelper.USAGE_KEY] || changes[MuseHelper.HISTORY_KEY])) {
+      if (area === 'local' && (changes[MuseHelper.USAGE_KEY] || changes[MuseHelper.HISTORY_KEY] || changes[MuseHelper.WEEKS_KEY])) {
         if (changes[MuseHelper.USAGE_KEY]) usage = changes[MuseHelper.USAGE_KEY].newValue || null;
         if (changes[MuseHelper.HISTORY_KEY]) history = changes[MuseHelper.HISTORY_KEY].newValue || [];
+        if (changes[MuseHelper.WEEKS_KEY]) weeks = changes[MuseHelper.WEEKS_KEY].newValue || {};
         syncAll(syncPace);
       }
     });

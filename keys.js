@@ -123,6 +123,7 @@
     snippet: () => M.snippets && M.snippets.open(),
     bookmarks: () => M.bookmarks && M.bookmarks.toggle(),
     drafts: () => M.draftList && M.draftList.toggle(),
+    toc: () => M.toc && M.toc.toggle(),
     help,
     palette: () => M.palette && M.palette.toggle(),
     backChat: () => M.chatNav && M.chatNav.back(),

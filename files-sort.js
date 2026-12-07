@@ -92,7 +92,7 @@ MuseHelper.feature('files-sort', () => {
       const t = num(b.dataset.mhMtime);
       if (Number.isNaN(t) || !cells[2].textContent.trim()) continue; // フォルダーには日付が出ない
       showText(cells[2], dateLabel(t, now));
-      const full = fullDate(t);
+      const full = fullDate(t, M.fmt12()); // マウスを乗せたときの日時は、Muse Helper の時刻の表記(12 / 24時間)で
       if (cells[2].title !== full) cells[2].title = full;
     }
   }
@@ -180,12 +180,13 @@ MuseHelper.feature('files-sort', () => {
     choose(c.dataset.mhCol);
   }, true);
 
-  // 一覧が描き直されたり、フォルダーを開いたり、files-main.js が値を付けたりしたら並べ直す(自分で付けた印の変化は見ない)
+  // 一覧が描き直されたり、フォルダーを開いたり、files-main.js が値を付けたりしたら並べ直す(自分で付けた印の変化は見ない)。
+  // 時刻の表記を変えたとき(content.js が <html> の data-muse-ts-format を変える)も
   let timer = 0;
   new MutationObserver(() => {
     clearTimeout(timer);
     timer = setTimeout(() => { if (M.alive()) apply(); }, 150);
-  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-mh-mtime', 'data-mh-kind', 'data-mh-name'] });
+  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['data-mh-mtime', 'data-mh-kind', 'data-mh-name', 'data-muse-ts-format'] });
 
   setInterval(() => { if (M.alive()) apply(); }, 60 * 1000); // 「◯分前」を進める
 

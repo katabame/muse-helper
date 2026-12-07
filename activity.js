@@ -1,6 +1,7 @@
 // 新しいメッセージの見張り(isolated world)。
 // - 利用の記録: 自分が送ったメッセージ・届いた返信を日ごとに数える(museActivity。送信は時間帯ごとにも)
 // - 返信の通知: タブを見ていない間に相手の返信が書き終わったら、Chrome の通知で知らせる
+// - 返信の音: 設定でオンにすると、相手の返信が書き終わったときに短い音を鳴らす(タブを見ているときも。ミュートした会話では鳴らさない)
 //   (会話ごとにミュートできる。コマンドパレットで切り替え、設定画面で一覧と解除)
 //
 // 「新しいメッセージ」は、このタブで初めて見えたメッセージのうち、送信時刻が直近(5分以内)のもの。
@@ -22,6 +23,7 @@ MuseHelper.feature('activity', () => {
   let baselined = false;
   let replyNotify = true;
   let replyPreview = false;
+  let replySound = false;
   let muted = []; // 返信の通知をミュートした会話のパス
 
   function scan() {
@@ -59,7 +61,10 @@ MuseHelper.feature('activity', () => {
 
   function done(id, p) {
     record(id, p);
-    if (!p.user && p.prevUser) notifyReply(id, p);
+    if (!p.user && p.prevUser) {
+      notifyReply(id, p);
+      if (replySound && !muted.includes(location.pathname)) M.chime();
+    }
   }
 
   // ---------- 利用の記録 ----------
@@ -129,16 +134,18 @@ MuseHelper.feature('activity', () => {
   setTimeout(scan, 1500);
 
   try {
-    chrome.storage.local.get([M.REPLY_NOTIFY_KEY, M.REPLY_PREVIEW_KEY, M.MUTED_CHATS_KEY], (v) => {
+    chrome.storage.local.get([M.REPLY_NOTIFY_KEY, M.REPLY_PREVIEW_KEY, M.REPLY_SOUND_KEY, M.MUTED_CHATS_KEY], (v) => {
       muted = (v && v[M.MUTED_CHATS_KEY]) || [];
       replyNotify = !(v && v[M.REPLY_NOTIFY_KEY] === false);
       replyPreview = !!(v && v[M.REPLY_PREVIEW_KEY]);
+      replySound = !!(v && v[M.REPLY_SOUND_KEY]);
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
       if (changes[M.MUTED_CHATS_KEY]) muted = changes[M.MUTED_CHATS_KEY].newValue || [];
       if (changes[M.REPLY_NOTIFY_KEY]) replyNotify = changes[M.REPLY_NOTIFY_KEY].newValue !== false;
       if (changes[M.REPLY_PREVIEW_KEY]) replyPreview = !!changes[M.REPLY_PREVIEW_KEY].newValue;
+      if (changes[M.REPLY_SOUND_KEY]) replySound = !!changes[M.REPLY_SOUND_KEY].newValue;
     });
   } catch (e) {}
 

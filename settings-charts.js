@@ -453,5 +453,100 @@
     box.appendChild(details);
   }
 
-  MuseHelper.settingsCharts = { renderChart, renderActivityChart, renderHeatmap };
+  // ---------- 週ごとの比較 ----------
+  // 週ごとの使用率(museUsageWeeks)を、週の始まりからの経過で重ねた折れ線(今週は濃い色、過去の週は灰色で古いほど薄く)と、
+  // 週ごとの表(期間・週の終わりの使用率・今週と同じ時点の使用率)。current: 今週の始まり(ms。分からなければ null)
+  function renderWeeks(box, weeks, current) {
+    const M = MuseHelper;
+    const sig = JSON.stringify([weeks, current]);
+    if (box.dataset.sig === sig && box.firstChild) return;
+    box.dataset.sig = sig;
+    box.textContent = '';
+    const list = Object.entries(weeks || {}).map(([k, w]) => ({ start: Number(k), ...w }))
+      .filter((w) => Array.isArray(w.pts) && w.pts.length).sort((a, b) => b.start - a.start);
+    const cur = current != null ? list.find((w) => Math.abs(w.start - current) < 60000) : null;
+    if (!list.length) {
+      box.appendChild(el('div', 'text-caption-1 text-text-secondary', 'まだ記録がありません。使用率を読むたびに、週ごとにまとめて記録します。'));
+      return;
+    }
+    const md = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };
+    const range = (w) => `${md(w.start)}〜${md(w.end - 1)}`;
+    // その週の、週の始まりから h 時間の時点の使用率(記録の間は前の値のまま。最初の記録より前は null)
+    const valueAt = (w, h) => { let v = null; for (const [ph, pv] of w.pts) { if (ph <= h) v = pv; else break; } return v; };
+    const nowH = cur ? (Date.now() - cur.start) / M.HOUR : null;
+
+    const shown = list.slice(0, 8); // グラフに重ねるのは新しい8週まで
+    const W = 560, H = 160, L = 34, R = 12, T = 10, B = 22, SPAN = 168;
+    const x = (h) => L + (Math.min(SPAN, Math.max(0, h)) / SPAN) * (W - L - R);
+    const y = (v) => T + (1 - Math.min(100, Math.max(0, v)) / 100) * (H - T - B);
+    const svg = s('svg', { viewBox: `0 0 ${W} ${H}`, width: '100%', role: 'img',
+      'aria-label': `週ごとの使用率の推移(${shown.length}週分)。` + shown.map((w) => `${range(w)} ${w.used}%`).join('、') });
+    svg.style.cssText = 'display:block;overflow:visible;font:10px ' + M.FONT + ';';
+    const grid = s('g', { stroke: 'currentColor', 'stroke-opacity': '0.12', 'stroke-width': '1' }, svg);
+    for (const v of [0, 50, 100]) {
+      s('line', { x1: L, x2: W - R, y1: y(v), y2: y(v) }, grid);
+      const t = s('text', { x: L - 6, y: y(v) + 3.5, 'text-anchor': 'end', fill: 'currentColor', 'fill-opacity': '0.6' }, svg);
+      t.textContent = `${v}%`;
+    }
+    for (let d = 0; d <= 7; d++) {
+      s('line', { x1: x(d * 24), x2: x(d * 24), y1: T, y2: H - B }, grid);
+      if (d === 7) continue;
+      const t = s('text', { x: x(d * 24 + 12), y: H - B + 14, 'text-anchor': 'middle', fill: 'currentColor', 'fill-opacity': '0.6' }, svg);
+      t.textContent = `${d + 1}日目`;
+    }
+    const path = (w) => {
+      const pts = [[0, 0], ...w.pts];
+      const endH = w === cur ? nowH : SPAN; // 過去の週は週の終わりまで、最後の値で伸ばす
+      if (endH != null && pts[pts.length - 1][0] < endH) pts.push([endH, pts[pts.length - 1][1]]);
+      let d = '';
+      pts.forEach(([h, v], i) => {
+        // 階段状に(次の記録までは同じ値)
+        d += i ? `L${x(h).toFixed(1)},${y(pts[i - 1][1]).toFixed(1)}L${x(h).toFixed(1)},${y(v).toFixed(1)}` : `M${x(h).toFixed(1)},${y(v).toFixed(1)}`;
+      });
+      return d;
+    };
+    const past = shown.filter((w) => w !== cur).reverse(); // 古い週から描く(新しい週を上に)
+    past.forEach((w, i) => {
+      const op = (0.25 + (0.5 * (i + 1)) / past.length).toFixed(2);
+      s('path', { d: path(w), fill: 'none', stroke: 'currentColor', 'stroke-opacity': op, 'stroke-width': '1.25' }, svg);
+    });
+    if (cur) s('path', { d: path(cur), fill: 'none', stroke: 'var(--muse-helper-series)', 'stroke-width': '2.25', 'stroke-linejoin': 'round' }, svg);
+
+    const legend = el('div', 'text-caption-1 text-text-secondary');
+    legend.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px 16px;margin-bottom:4px;';
+    const item = (color, op, text) => {
+      const i = el('span', '');
+      i.style.cssText = 'display:inline-flex;align-items:center;gap:6px;';
+      const sw = el('span', '');
+      sw.style.cssText = `display:inline-block;width:14px;height:2px;border-radius:1px;background:${color};opacity:${op};`;
+      i.append(sw, text);
+      legend.appendChild(i);
+    };
+    if (cur) item('var(--muse-helper-series)', 1, `今週(${range(cur)})`);
+    if (past.length) item('currentColor', 0.5, `過去の週(${past.length}週。新しいほど濃い)`);
+    box.append(legend, svg);
+
+    // 表: 新しい週から
+    const table = el('table', 'text-caption-1 text-text-primary');
+    table.style.cssText = 'width:100%;border-collapse:collapse;margin-top:8px;font-variant-numeric:tabular-nums;';
+    const head = el('tr', 'text-text-secondary');
+    const cols = ['週', '週の終わり', cur ? '今週と同じ時点' : null].filter(Boolean);
+    for (const c of cols) { const th = el('th', '', c); th.style.cssText = 'text-align:left;font-weight:normal;padding:4px 6px;'; head.appendChild(th); }
+    table.appendChild(head);
+    for (const w of list) {
+      const tr = el('tr', '');
+      tr.style.cssText = 'border-top:1px solid rgba(128,128,128,.18);';
+      const same = cur && nowH != null ? valueAt(w, nowH) : null;
+      const cells = [
+        w === cur ? `${range(w)}(今週)` : range(w),
+        w === cur ? `${w.used}%(今)` : `${w.used}%${w.used >= 100 ? '・上限に到達' : ''}`,
+        cur ? (w === cur ? '—' : same == null ? '記録なし' : `${same}%`) : null,
+      ].filter((c) => c != null);
+      for (const c of cells) { const td = el('td', '', c); td.style.cssText = 'padding:4px 6px;'; tr.appendChild(td); }
+      table.appendChild(tr);
+    }
+    box.appendChild(table);
+  }
+
+  MuseHelper.settingsCharts = { renderChart, renderActivityChart, renderHeatmap, renderWeeks };
 })();

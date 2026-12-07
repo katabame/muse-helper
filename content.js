@@ -16,6 +16,7 @@
   let update = null; // GitHub Releases の確認結果(background.js が保存)
   let updater = null; // 自動更新のフォルダの設定 { folder, at }(updater.js が保存)
   let history = []; // [{ used, at }] 使用率の記録
+  let weeks = null; // 週ごとの使用率 { [週の始まり]: { end, used, pts } }(読み込むまで null)
   const PACE_BADGE_KEY = MuseHelper.PACE_BADGE_KEY;
 
   // バッジの色。暗い表示(html.dark)では暗い地、明るい表示では白い地にして、状態の色も地に合わせて読める濃さにする
@@ -118,6 +119,25 @@
     if (last && last.used === used && at - last.at < SAMPLE_GAP) return;
     history = history.filter((s) => at - s.at < HISTORY_KEEP).concat({ used, at }).slice(-3000); // 14日分(15分ごと+変化時)が収まる件数
     try { chrome.storage.local.set({ [HISTORY_KEY]: history }); } catch (e) {}
+    recordWeek(used, at);
+  }
+
+  // 週ごとの使用率(設定画面の「週ごとの比較」用。使用率の記録は14日分しか残さないので、週ごとにまとめて半年分残す)
+  function recordWeek(used, at) {
+    if (!weeks || !state) return;
+    const f = MuseHelper.forecast(state, [], at);
+    if (!f || f.resetPassed) return;
+    let next = weeks;
+    // 初めての週は、使用率の記録(14日分)から、この週と前の週を埋める
+    const key = (t) => String(Math.round(t / 60000) * 60000);
+    for (const start of [f.weekStart - MuseHelper.WEEK, f.weekStart]) {
+      if (next[key(start)]) continue;
+      for (const p of history) next = MuseHelper.addWeekSample(next, start, start + MuseHelper.WEEK, p.used, p.at);
+    }
+    next = MuseHelper.addWeekSample(next, f.weekStart, f.resetAt, used, at);
+    if (next === weeks) return;
+    weeks = next;
+    try { chrome.storage.local.set({ [MuseHelper.WEEKS_KEY]: weeks }); } catch (e) {}
   }
 
   // ---------- 保存 ----------
@@ -607,12 +627,14 @@
   }
 
   try {
-    chrome.storage.local.get([STORE_KEY, POS_KEY, POS_MODE_KEY, HISTORY_KEY, PACE_BADGE_KEY, COMPACT_KEY, MuseHelper.UPDATE_KEY, MuseHelper.UPDATER_KEY, MuseHelper.BADGE_TOKENS_KEY], (v) => {
+    chrome.storage.local.get([STORE_KEY, POS_KEY, POS_MODE_KEY, HISTORY_KEY, MuseHelper.WEEKS_KEY, PACE_BADGE_KEY, COMPACT_KEY, MuseHelper.UPDATE_KEY, MuseHelper.UPDATER_KEY, MuseHelper.BADGE_TOKENS_KEY], (v) => {
       badgeTokens = !(v && v[MuseHelper.BADGE_TOKENS_KEY] === false);
       showPace = !(v && v[PACE_BADGE_KEY] === false);
       compact = !!(v && v[COMPACT_KEY]);
       if (v && v[STORE_KEY]) state = v[STORE_KEY];
       if (v && Array.isArray(v[HISTORY_KEY])) history = v[HISTORY_KEY];
+      weeks = (v && v[MuseHelper.WEEKS_KEY]) || {};
+      if (state) recordWeek(state.used, state.at || Date.now());
       update = (v && v[MuseHelper.UPDATE_KEY]) || null;
       updater = (v && v[MuseHelper.UPDATER_KEY]) || null;
       start();
@@ -627,6 +649,7 @@
       // 他のタブで読み取った値も反映する
       if (changes[STORE_KEY] && changes[STORE_KEY].newValue) state = changes[STORE_KEY].newValue;
       if (changes[HISTORY_KEY] && Array.isArray(changes[HISTORY_KEY].newValue)) history = changes[HISTORY_KEY].newValue;
+      if (changes[MuseHelper.WEEKS_KEY]) weeks = changes[MuseHelper.WEEKS_KEY].newValue || {};
       if (changes[PACE_BADGE_KEY]) showPace = changes[PACE_BADGE_KEY].newValue !== false;
       if (changes[COMPACT_KEY]) compact = !!changes[COMPACT_KEY].newValue;
       if (changes[MuseHelper.BADGE_TOKENS_KEY]) badgeTokens = changes[MuseHelper.BADGE_TOKENS_KEY].newValue !== false;

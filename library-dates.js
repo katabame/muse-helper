@@ -2,6 +2,7 @@
 // - Muse はカードの下に「スペース · 16m 前」「Fri」「Nov 24」のような英語の短い日時を出し、
 //   その要素の title に「Dec 6, 4:21 AM」のような日時を付けている。title から日時を読み、
 //   「16分前」「金曜日」「11月24日」(書き方は common.js の M.shortDate)で見せ、title も「2026/12/6 4:21」にする
+//   (Muse Helper の時刻の表記が12時間なら「2026/12/6 4:21 am」)
 // - title に年がないときは今年とする(今年だと未来になるときは去年)
 // - Muse の文字は書き換えず、隠して ::after で日本語を出す(M.showText)。読んだ日時は data-mh-at に残す
 //   (title を日本語にしたあとも、「◯分前」を進められるように。Muse が title を付け直したら読み直す)
@@ -40,7 +41,7 @@ MuseHelper.feature('library-dates', () => {
       const at = Number(s.dataset.mhAt);
       if (!Number.isFinite(at)) continue;
       M.showText(s, M.shortDate(at, now));
-      const full = M.fullDate(at);
+      const full = M.fullDate(at, M.fmt12()); // Muse Helper の時刻の表記(12 / 24時間)で
       if (s.title !== full) s.title = full;
     }
   }
@@ -49,7 +50,7 @@ MuseHelper.feature('library-dates', () => {
   new MutationObserver(() => {
     clearTimeout(timer);
     timer = setTimeout(() => { if (M.alive()) run(); }, 150);
-  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title'] });
+  }).observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['title', 'data-muse-ts-format'] }); // 表記を変えたときも
   setInterval(() => { if (M.alive()) run(); }, 60 * 1000); // 「◯分前」を進める
   run();
 });
