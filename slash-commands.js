@@ -1,5 +1,6 @@
 // 入力欄に「/」を入れたときに出るスラッシュコマンドの一覧の説明を日本語で見せる(isolated world)。
-// - Muse は入力欄の上に、コマンドごとに「/status」「Session」(分類)と英語の説明(「Show current session status」)を並べる
+// - Muse は入力欄の上に、コマンドごとに「/status」「Session」(分類)と英語の説明(「Show current session status」)を並べる。
+//   「/usage 」まで入れると、サブコマンド(「/usage on」「/usage off」)を同じ形で並べる
 // - 知っている英語の説明・分類だけを差し替える(知らないコマンドや、Muse が文を変えたときは英語のまま)
 // - Muse の文字は書き換えず、隠して ::after で日本語を出す(M.showText)。マウスを乗せると元の英語を出す
 // - コマンドの名前(/status など)と引数(on | off)は入力するものなので、そのまま
@@ -11,6 +12,9 @@ MuseHelper.feature('slash-commands', () => {
     'Compact conversation context': '会話のコンテキストを要約して圧縮',
     'Start a fresh context on the next message': '次のメッセージから新しいコンテキストで始める',
     'Toggle usage display': '使用量の表示を切り替える',
+    // 「/usage 」まで入れたときに出るサブコマンド(「/usage on」「/usage off」)
+    'Enable usage display': '使用量の表示をオンにする',
+    'Disable usage display': '使用量の表示をオフにする',
     'Stop the current response': '今の返信を止める',
     'Jump back to the latest transcript view': '会話の最新の表示に戻る',
     'Open the Activity panel': 'アクティビティのパネルを開く',
