@@ -1,7 +1,7 @@
 // ページ側(MAIN world)で動作: Muse の React Query キャッシュから使用率のデータを読み、5分ごと(上級者モードで変更可)に取り直す。
 //
 // 使用率は ["subscription", <ユーザーID>, "agreement"] というクエリに入っている
-// ({ usage: { percentUsed, resetsAt, quotaStatus }, usageRowLabel, topupBalance, topupTotal, ... })。
+// ({ usage: { percentUsed, resetsAt, quotaStatus }, tier: { tierCode, name }, usageRowLabel, topupBalance, topupTotal, ... })。
 // このクエリは設定画面を開いたときに初めて作られるため、それを見つけたら取得処理(queryFn)を覚えておき、
 // 以降は設定画面を開かなくても queryClient.fetchQuery で取り直す。
 // さらに、その取得で使われた Next.js のサーバーアクションの呼び出し(POST + Next-Action ヘッダー)を
@@ -80,6 +80,9 @@
         // 追加のトークンの表示(「0%使用済み(残り30億トークン)」)。topupBalance は画面のトークン数とは単位が違う
         // (30億トークンのとき 120000000)ので、残りはこの文字列から読む
         topupLabel: typeof d.topupRowValueLabel === 'string' ? d.topupRowValueLabel : '',
+        // プラン(「HATCH_FREE」「Muse無料」)。1週間のトークン数の目安を決めるのに使う(common.js の weeklyTokens)
+        tierCode: d.tier && typeof d.tier.tierCode === 'string' ? d.tier.tierCode : '',
+        tierName: d.tier && typeof d.tier.name === 'string' ? d.tier.name : '',
         at,
       },
     });

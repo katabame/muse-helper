@@ -17,7 +17,8 @@
   let update = null; // background.js が保存する GitHub Releases の確認結果
   let updater = null; // 自動更新のフォルダの設定 { folder, at }(updater.js が保存)
   let checking = false;
-  let usage = null; // content.js が保存する使用率 { used, reset, at, ... }
+  let usage = null; // content.js が保存する使用率 { used, reset, at, tier, ... }
+  let manualTokens = 0; // 手で入れた1週間のトークン数(0 ならプランの目安)
   let history = []; // 使用率の記録 [{ used, at }]
   let autoStatus = null; // usage-main.js からの自動更新の状態 { auto, lastFetchAt, lastError, intervalMs }
   let showPace = true; // オーバーレイに使用ペースを表示するか
@@ -44,6 +45,7 @@
     [MuseHelper.HIDE_APP_DOWNLOAD_KEY]: false,
     [MuseHelper.MINIMAP_KEY]: true,
     [MuseHelper.OWN_MARKDOWN_KEY]: true,
+    [MuseHelper.BADGE_TOKENS_KEY]: true,
     [MuseHelper.ASSISTANT_LEFT_KEY]: false,
     [MuseHelper.SIDEBAR_BADGE_KEY]: true,
     [MuseHelper.BOOKMARK_AUTOLOAD_KEY]: true,
@@ -361,6 +363,39 @@
     wrap.appendChild(card);
     wrap.appendChild(el('div', 'muse-helper-pace-note px-3 pt-1.5 text-caption-1 text-text-secondary'));
 
+    // トークン数(使用率 × 1週間のトークン数の目安)
+    const tok = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5 mt-3');
+    TOKEN_ROWS.forEach(([key, title], i) => {
+      if (i) tok.appendChild(divider());
+      const r = row('muse-helper-tok-' + key);
+      r.appendChild(texts(title, ''));
+      r.appendChild(el('div', 'muse-helper-pace-value flex items-center self-center ps-2 text-subheadline text-text-primary text-end'));
+      tok.appendChild(r);
+    });
+    tok.appendChild(divider());
+    const inRow = row('muse-helper-tok-input');
+    inRow.appendChild(texts('1週間のトークン数を入れる', '空にするとプランの目安を使います(例: 1億、5000万)'));
+    const input = el('input', 'muse-helper-field text-subheadline');
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.style.cssText = 'width:120px;flex:none;margin-inline-start:12px;text-align:end;';
+    input.setAttribute('aria-label', '1週間のトークン数');
+    input.addEventListener('change', () => {
+      const n = MuseHelper.parseTokens(input.value);
+      const sub = inRow.querySelector('.text-caption-1');
+      if (Number.isNaN(n)) { sub.textContent = '読めませんでした。「1億」「5000万」「100000000」のように入れてください'; sub.style.color = MuseHelper.SEVERITY_COLOR[2]; return; }
+      sub.style.color = '';
+      manualTokens = n;
+      try { n ? chrome.storage.local.set({ [MuseHelper.WEEKLY_TOKENS_KEY]: n }) : chrome.storage.local.remove(MuseHelper.WEEKLY_TOKENS_KEY); } catch (e) {}
+      syncAll(syncPace);
+    });
+    inRow.appendChild(input);
+    tok.appendChild(inRow);
+    wrap.appendChild(el('h3', 'text-subheadline-emphasized text-text-secondary mt-3 mb-1.5', 'トークン数(目安)'));
+    wrap.appendChild(tok);
+    wrap.appendChild(el('div', 'px-3 pt-1.5 text-caption-1 text-text-secondary',
+      'Muse は使用率(%)だけを出すので、1週間のトークン数の目安を掛けて計算しています。目安は Muse の公式の値ではなく、外部の報告による値です(無料プラン 1億・Power 5億・Maximum 30億)。使用率は 1% 単位なので、トークン数にも 1% ぶんの幅があります。'));
+
     // オーバーレイに表示する/しない
     const optCard = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5 mt-3');
     optCard.appendChild(switchRow('muse-helper-pace-toggle', 'オーバーレイに表示', '使用率のオーバーレイに予測の行を表示します', () => {
@@ -368,6 +403,9 @@
       syncAll(syncPace);
       try { chrome.storage.local.set({ [MuseHelper.PACE_BADGE_KEY]: showPace }); } catch (e) {}
     }));
+    optCard.appendChild(divider());
+    optCard.appendChild(prefSwitch(MuseHelper.BADGE_TOKENS_KEY, 'オーバーレイにトークン数を表示',
+      '使用率のオーバーレイの1行目に「・約7,200万トークン」を添えます(マウスを乗せたときの説明には、オフでも出します)'));
     wrap.appendChild(optCard);
 
     // オーバーレイ(使用率のバッジ)の位置の保存方法
@@ -380,6 +418,52 @@
     wrap.appendChild(el('div', 'px-3 pt-1.5 text-caption-1 text-text-secondary',
       'オーバーレイはドラッグで動かせます(位置はどちらの方法でも保存されるので、切り替えても動かし直す必要はありません)。'));
     return wrap;
+  }
+
+  const TOKEN_ROWS = [
+    ['week', '1週間のトークン数'],
+    ['left', '残り'],
+    ['used', '使った量'],
+    ['avg', '平均ペース'],
+    ['budget', 'リセットまでに使える量'],
+    ['extra', '追加のトークン'],
+  ];
+  function syncTokens(pane, f) {
+    const M = MuseHelper;
+    const get = (key) => pane.querySelector('.muse-helper-tok-' + key);
+    const set = (key, value, sub, show = true) => {
+      const r = get(key);
+      if (!r) return;
+      r.style.display = show ? '' : 'none';
+      r.querySelector('.muse-helper-pace-value').textContent = value;
+      r.querySelector('.text-caption-1').textContent = sub;
+    };
+    const input = pane.querySelector('.muse-helper-tok-input input');
+    const wk = M.weeklyTokens(usage, manualTokens);
+    const auto = M.weeklyTokens(usage, 0);
+    if (input && document.activeElement !== input) {
+      input.value = manualTokens ? M.tokenText(manualTokens) : '';
+      input.placeholder = auto ? M.tokenText(auto.total) : '例: 1億';
+    }
+    set('extra', usage && usage.extra ? `残り${usage.extra}` : '—', 'Muse の設定画面の「追加のトークン」の表示のままです', !!(usage && usage.extra));
+    if (!wk || !usage || !Number.isFinite(usage.used)) {
+      set('week', '—', usage ? 'プランが分かりません。下の欄に1週間のトークン数を入れると計算します' : '使用率がまだ取得されていません');
+      ['left', 'used', 'avg', 'budget'].forEach((k) => set(k, '—', ''));
+      return;
+    }
+    const T = wk.total, used = usage.used, remain = Math.max(0, 100 - used);
+    set('week', M.tokenText(T), wk.manual ? '手で入れた値' : `${wk.plan}の目安(公式の値ではありません)`);
+    set('left', `約${M.tokenText(T * remain / 100)}`, `残り ${remain}%`);
+    set('used', `約${M.tokenText(T * used / 100)}`, `${used}% 使用済み`);
+    if (!f || f.resetPassed) { set('avg', '—', ''); set('budget', '—', ''); return; }
+    if (f.avg.insufficient) set('avg', '—', f.avg.insufficient);
+    else set('avg', `1日あたり 約${M.tokenText(T * f.avg.perDay / 100)}`, '週の始まりからの平均');
+    const left = f.resetAt - Date.now();
+    const days = left / M.DAY;
+    // 1日を切ったら、1日あたりに直すと残りより多くなって紛らわしいので、残りの時間で使える量をそのまま出す
+    if (days <= 0) set('budget', '—', '');
+    else if (days < 1) set('budget', `約${M.tokenText(T * remain / 100)}`, `リセットまで(あと ${M.duration(left)})に使える量`);
+    else set('budget', `1日あたり 約${M.tokenText(T * remain / 100 / days)}`, `リセットまで(あと ${M.duration(left)})均等に使うと`);
   }
 
   function syncPace(pane) {
@@ -403,6 +487,7 @@
     };
     const M = MuseHelper, fmt12 = tsFormat === '12';
     const f = M.forecast(usage, history);
+    syncTokens(pane, f);
 
     if (!f || f.resetPassed) {
       const msg = !usage ? '使用率がまだ取得されていません' :
@@ -1876,7 +1961,7 @@
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   try {
-    chrome.storage.local.get([TS_FMT_KEY, TS_MODE_KEY, MuseHelper.UPDATE_KEY, MuseHelper.USAGE_KEY, MuseHelper.HISTORY_KEY, MuseHelper.PACE_BADGE_KEY,
+    chrome.storage.local.get([TS_FMT_KEY, TS_MODE_KEY, MuseHelper.UPDATE_KEY, MuseHelper.USAGE_KEY, MuseHelper.HISTORY_KEY, MuseHelper.PACE_BADGE_KEY, MuseHelper.WEEKLY_TOKENS_KEY,
       MuseHelper.DRAFTS_KEY, MuseHelper.DRAFTS_ENABLED_KEY, MuseHelper.DEV_MODE_KEY, MuseHelper.ADVANCED_KEY, MuseHelper.DEV_RELOAD_KEY, MuseHelper.SEND_KEY_KEY, MuseHelper.BOOKMARKS_KEY, MuseHelper.SNIPPETS_KEY, MuseHelper.ACTIVITY_KEY, MuseHelper.CHAT_WIDTH_KEY, MuseHelper.FONT_SCALE_KEY,
       MuseHelper.LOW_CONFIRM_KEY, MuseHelper.BADGE_POS_MODE_KEY, MuseHelper.COMPOSER_MD_KEY, MuseHelper.SHORTCUT_KEYS_KEY, MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.UPDATER_KEY, MuseHelper.PROMPTS_KEY, MuseHelper.MUTED_CHATS_KEY, MuseHelper.THREAD_NAMES_KEY, ...Object.keys(prefs)], (v) => {
       mutedChats = (v && v[MuseHelper.MUTED_CHATS_KEY]) || [];
@@ -1889,6 +1974,7 @@
       activity = (v && v[MuseHelper.ACTIVITY_KEY]) || null;
       sendKey = v && v[MuseHelper.SEND_KEY_KEY] === 'mod-enter' ? 'mod-enter' : 'enter';
       showPace = !(v && v[MuseHelper.PACE_BADGE_KEY] === false);
+      manualTokens = Number(v && v[MuseHelper.WEEKLY_TOKENS_KEY]) || 0;
       draftsEnabled = !(v && v[MuseHelper.DRAFTS_ENABLED_KEY] === false);
       devMode = !!(v && v[MuseHelper.DEV_MODE_KEY]);
       applyDevAttr();
@@ -1972,6 +2058,10 @@
       }
       if (area === 'local' && changes[MuseHelper.PACE_BADGE_KEY]) {
         showPace = changes[MuseHelper.PACE_BADGE_KEY].newValue !== false;
+        syncAll(syncPace);
+      }
+      if (area === 'local' && changes[MuseHelper.WEEKLY_TOKENS_KEY]) {
+        manualTokens = Number(changes[MuseHelper.WEEKLY_TOKENS_KEY].newValue) || 0;
         syncAll(syncPace);
       }
       if (area === 'local' && (changes[MuseHelper.USAGE_KEY] || changes[MuseHelper.HISTORY_KEY])) {
