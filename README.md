@@ -4,7 +4,7 @@
 
 [インストール](#インストール) · [更新](#更新) · [機能](#機能) · [仕組みと制約](#仕組みと制約)
 
-<img width="939" height="894" alt="image" src="https://github.com/user-attachments/assets/bd9da8eb-790d-48e4-85af-3e2c821f468f" />
+<img width="939" height="900" alt="image" src="https://github.com/user-attachments/assets/0cd44adf-8453-4a26-9144-c2638f8c30bc" />
 
 ## インストール
 
