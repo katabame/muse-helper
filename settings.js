@@ -283,7 +283,7 @@
     ], (v) => setLayout(MuseHelper.LOW_CONFIRM_KEY, Number(v))));
     input.appendChild(radioCard('mdinput', '入力中の Markdown', [
       { value: 'preview', title: '入力欄の上にプレビュー', example: '書式(# 見出し・- 箇条書き・**太字**・`コード` など)を使ったときだけ、入力欄の上に送ったあとの見た目を出します' },
-      { value: 'highlight', title: '入力欄の中で色付け', example: '記号は残したまま、記号を薄く、見出し・太字・リンク・コードなどに色を付けます(日本語の変換中は色を付けません)' },
+      { value: 'highlight', title: '入力欄の中で色付け', example: '記号は残したまま、記号を薄くして、見出し・太字・リンク・コードなどに色を付けます(日本語の変換中は色を付けません)' },
       { value: 'both', title: '両方', example: '入力欄の中で色付けし、上にプレビューも出します' },
       { value: 'off', title: '表示しない', example: 'Muse の入力欄のまま' },
     ], (v) => setLayout(MuseHelper.COMPOSER_MD_KEY, v)));

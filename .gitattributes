@@ -3,3 +3,5 @@ build.json export-subst
 .gitattributes export-ignore
 # 拡張機能には要らないので、zip に入れない
 .github export-ignore
+# 開発用のスクリプト(Gemini での校正など)。拡張機能には要らない
+tools export-ignore
