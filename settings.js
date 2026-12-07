@@ -257,7 +257,7 @@
       `画面上部の中央に出る${MuseHelper.otherName()}のアイコンと名前を、左上の「チャット」ボタンの下に移します(左に余白があるときだけ。狭いときは中央のまま)`));
     viewExtras.appendChild(divider());
     viewExtras.appendChild(prefSwitch(MuseHelper.MINIMAP_KEY, 'ミニマップ',
-      '会話の右端に、メッセージの位置(自分・相手・ブックマーク)と見えている範囲を示す帯を出します。印を押すとそのメッセージへ、帯を押す・ドラッグするとその位置へ移動します'));
+      '会話の右端に、メッセージの位置(自分・相手・ブックマーク)と見えている範囲を示す帯を出します。印を押すとそのメッセージへ、帯を押すかドラッグするとその位置へ移動します'));
     viewExtras.appendChild(divider());
     viewExtras.appendChild(prefSwitch(MuseHelper.OWN_MARKDOWN_KEY, '自分のメッセージを Markdown で表示',
       '自分が送ったメッセージの見出し(#)・箇条書き(-)・太字(**)・コード(`)・表などを、書式を付けて表示します(送った文章は変わりません)'));
@@ -1719,7 +1719,7 @@
     }
     const linkSub = link.querySelector('.text-caption-1');
     if (linkSub) linkSub.textContent = (u && u.unpacked
-      ? '展開してインストールしたフォルダに上書きすると(git pull でも可)、数秒でここに「再読み込みして更新」が出ます'
+      ? '展開して、インストールしたフォルダに上書きすると(git pull でも可)、数秒でここに「再読み込みして更新」が出ます'
       : '展開して読み込み直すと更新できます') + (has ? `。${has.note}` : '');
     btnTitle.textContent = checking ? '確認中…' : '今すぐ確認';
     // 確認の間隔(上級者モードで変えていればその値)

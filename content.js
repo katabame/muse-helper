@@ -372,7 +372,7 @@
     a.textContent = `残り ${remain}%`;
     a.style.color = color;
     const b = document.createElement('span');
-    b.textContent = `  (${state.used}% 使用済)`;
+    b.textContent = `  (${state.used}% 使用済み)`;
     b.style.cssText = 'font-weight:400;font-size:11px;opacity:.8';
     big.append(a, b);
 

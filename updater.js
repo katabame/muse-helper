@@ -245,7 +245,7 @@
         const data = await M.snapshotForUpdate();
         await writeFile(handle, [M.BACKUP_FILE], new TextEncoder().encode(M.backupJson(data)));
       } catch (e) {
-        backupNote = `(設定とデータのバックアップをフォルダに書けませんでした: ${(e && e.message) || e})`;
+        backupNote = `(設定とデータのバックアップをフォルダに書き込めませんでした: ${(e && e.message) || e})`;
       }
 
       // 書き込み(build.json と manifest.json は最後。途中で失敗したときに、新しい版が入ったと判断されないように)

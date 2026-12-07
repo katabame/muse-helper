@@ -80,7 +80,7 @@ MuseHelper.feature('files-sort', () => {
   // タイプ: Muse が英語の言葉で出すもの(拡張子を大文字にしたもの「JSON」などは、形式の名前なのでそのまま)
   const TYPES = {
     Text: 'テキスト', Image: '画像', Video: '動画', Audio: '音声', Document: 'ドキュメント', Spreadsheet: 'スプレッドシート',
-    Presentation: 'プレゼンテーション', Code: 'コード', Archive: 'アーカイブ', Folder: 'フォルダー', File: 'ファイル', Unknown: '不明',
+    Presentation: 'プレゼンテーション', Code: 'コード', Archive: 'アーカイブ', Folder: 'フォルダ', File: 'ファイル', Unknown: '不明',
   };
   function localize(p) {
     const now = Date.now();

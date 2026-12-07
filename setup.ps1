@@ -218,7 +218,7 @@
       Write-Ok '除外に加えました'
       return $true
     }
-    Write-Warn '除外に加えられませんでした(確認画面で「いいえ」を選んだか、管理者の権限がないか、組織の設定で変えられません)。'
+    Write-Warn '除外に加えられませんでした(確認画面で「いいえ」を選んだか、管理者の権限がないか、組織の設定で変えられないかのいずれかです)。'
     Write-Warn 'このまま続けます。検疫されたときは、上のページの手順で除外に加えてください。'
     return $false
   }
@@ -269,7 +269,7 @@
   function Show-UpdateDone($browser, [string]$tag) {
     Write-Step '仕上げ'
     Write-Info "muse.ai のタブを表示すると、使用率バッジに「$tag に更新 - クリックで再読み込み」が出るので押してください。"
-    Write-Info "出ないときは $($browser.Url) で Muse Helper の再読み込みボタン(円い矢印)を押し、muse.ai のタブを再読み込みします。"
+    Write-Info "出ないときは $($browser.Url) で Muse Helper の再読み込みボタン(丸い矢印)を押し、muse.ai のタブを再読み込みします。"
     Write-Host ''
     Write-Ok "Muse Helper を $tag に更新しました。"
     Write-Host ''
@@ -325,7 +325,7 @@
     Write-Ok "Muse Helper $tag のセットアップが終わりました。"
     Write-Info 'muse.ai を開くと、使い方ガイドが主な機能を順に紹介します。'
     Write-Host ''
-    Write-Host '  【おすすめ】自動更新のフォルダを設定しておくと、新しい版をボタン1つで更新できます:' -ForegroundColor White
+    Write-Host '  【おすすめ】自動更新のフォルダを設定しておくと、ボタン1つで新しい版に更新できます:' -ForegroundColor White
     Write-Info '  muse.ai の設定画面 ＞「Muse Helper」＞「アップデート」＞「自動更新のフォルダを設定する」を押し、'
     Write-Info "  このフォルダ($dir)を選んでください(パスはクリップボードに入っているので Ctrl+V で貼り付けられます)。"
     Write-Info '  設定しなくても、新しい版が出たときに使用率バッジを押すと、そこでフォルダを選んで更新できます。'

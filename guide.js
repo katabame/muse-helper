@@ -88,7 +88,7 @@ MuseHelper.feature('guide', () => {
       title: '入力欄',
       target: composerCard,
       body: () => ['右上に入力中の文字数を表示し、書きかけの文章は会話ごとに自動で保存します(設定でオン/オフ)。',
-        `<kbd>${key('snippet', 'KeyT')}</kbd> で登録した定型文を挿入できます。入力欄が空のときに <kbd>↑</kbd> を押すと、前に送った文章を呼び出せます。`],
+        `登録した定型文を <kbd>${key('snippet', 'KeyT')}</kbd> で挿入できます。入力欄が空のときに <kbd>↑</kbd> を押すと、前に送った文章を呼び出せます。`],
     },
     {
       title: 'コマンドパレット',

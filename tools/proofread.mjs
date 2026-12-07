@@ -4,7 +4,7 @@
 //
 // 使い方:
 //   node tools/proofread.mjs README.md                 Markdown や文章のファイルを丸ごと
-//   node tools/proofread.mjs settings.js guard.js      JS・HTML は、日本語を含む文字列(画面に出る文)だけ。コメントは見ない
+//   node tools/proofread.mjs settings.js guard.js      JS(と PowerShell)は、日本語を含む文字列(画面に出る文)だけ。コメントは見ない。HTML はタグを除いた文字
 //   node tools/proofread.mjs --diff v1.1.7             前の版から足した・変えた行の日本語だけ(*.js *.html *.md)
 //   node tools/proofread.mjs --diff v1.1.7 settings.js その中の指定したファイルだけ
 //   node tools/proofread.mjs - < notes.md              標準入力(リリースノートなど)
@@ -71,13 +71,13 @@ function stringsInLine(line) {
   }
   return out;
 }
-function addStrings(file, lines, only) {
+function addStrings(file, lines, only, comment = '//') {
   let inBlock = false;
   lines.forEach((line, n) => {
     const t = line.trim();
     if (inBlock) { if (t.includes('*/')) inBlock = false; return; }
     if (t.startsWith('/*') && !t.includes('*/')) { inBlock = true; return; }
-    if (t.startsWith('//') || t.startsWith('*')) return;
+    if (t.startsWith('//') || t.startsWith('*') || (comment === '#' && t.startsWith('#'))) return;
     if (only && !only.has(n + 1)) return;
     for (const s of stringsInLine(line)) {
       // ${…} の式は「…」に置き換えて送る(式の中身は校正しない)
@@ -99,14 +99,17 @@ function addText(file, text, only) {
 function addFile(file, only) {
   if (!existsSync(file)) { console.error(`見つかりません: ${file}`); process.exit(1); }
   const text = readFileSync(file, 'utf8');
-  if (['.js', '.mjs', '.html', '.json'].includes(extname(file))) addStrings(file, text.split('\n'), only);
+  const ext = extname(file);
+  if (['.js', '.mjs', '.json'].includes(ext)) addStrings(file, text.split('\n'), only);
+  else if (ext === '.ps1') addStrings(file, text.split('\n'), only, '#'); // PowerShell: # で始まる行はコメント
+  else if (ext === '.html') addText(file, text.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/g, (m) => m.replace(/[^\n]/g, '')).replace(/<[^>\n]*>/g, ' '), only); // タグを除いた文字
   else addText(file, text, only);
 }
 
 if (stdin) addText('(標準入力)', readFileSync(0, 'utf8'));
 if (diffRef) {
   // 足した・変えた行の番号をファイルごとに集める
-  const pathspec = files.length ? files : ['*.js', '*.html', '*.md'];
+  const pathspec = files.length ? files : ['*.js', '*.html', '*.md', '*.ps1'];
   const diff = execFileSync('git', ['diff', '-U0', '--no-color', diffRef, '--', ...pathspec], { encoding: 'utf8', maxBuffer: 64 << 20 });
   const changed = new Map();
   let cur = null;
@@ -139,6 +142,8 @@ const GUIDE = `あなたは日本語の校正者です。Chrome 拡張機能「M
 - 専門用語やカタカナ語を増やさない。やさしい言葉を保つ
 - 次のものは一字も変えない: Markdown の記号、\`…\` で囲んだ部分、URL、{日付} のような {…}、「…」に置き換えた式、キーの名前(Alt+K など)、
   コマンドやファイル名、muse.ai・Muse・Muse Helper・GitHub などの名前、数値
+- 「」で囲んだボタンやメニューの名前は、Chrome・Edge・Muse などの画面の文字をそのまま写したもののことが多いので変えない
+- HTML のタグを除いた文字のときは、タグがあった所に空白が入っていることがあるが、その空白は誤りとしない
 - 文字列の一部(前後に別の文がつながるもの)のこともあるので、文の途中で切れていても誤りとしない
 
 入力は JSON の配列 [{"id": 番号, "text": "文"}] です。直すところがある文だけを、次の形の JSON の配列で返してください(なければ [])。
