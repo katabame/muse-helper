@@ -643,6 +643,7 @@ globalThis.MuseHelper = (() => {
     ['quote', '引用して返信', 'メッセージの一部を選ぶと「引用」ボタンを出し、押すと入力欄に引用の形で入れます'],
     ['toc', '自分の質問の目次', '開いている会話の、自分が送ったメッセージの冒頭を並べたパネル(Alt+O)'],
     ['token-measure', 'トークン数の実測', '「/status」の累計や、「/usage on」で返信に出るトークン数から、1週間のトークン数を測る'],
+    ['more-bottom', '「その他」ボタンの位置', 'メッセージの「その他」ボタンを、吹き出しの下の端にそろえる'],
     ['dock-buttons', '左のアイコンの列のボタン', 'ライブラリの下の、コマンドパレット・ブックマーク・下書き・目次を開くボタン'],
   ];
   // 保存された設定 { on, usageMin, ..., features } から、実際に使う値 { usageMin, ..., features } を返す
@@ -736,6 +737,7 @@ globalThis.MuseHelper = (() => {
     COMPOSER_MD_KEY: 'museComposerMarkdown', // 入力中の Markdown の見え方 'preview'(既定)| 'highlight' | 'both' | 'off'(composer-markdown.js)
     BADGE_TOKENS_KEY: 'museBadgeTokens', // false ならバッジの1行目に残りのトークン数を出さない(既定は出す)
     OWN_MARKDOWN_KEY: 'museOwnMarkdown', // false なら自分のメッセージを Markdown として表示しない(既定は表示する。own-markdown.js)
+    MORE_BOTTOM_KEY: 'museMoreBottom', // false ならメッセージの「その他」ボタンを Muse のまま上下の中央に出す(既定は下にそろえる。more-button.js)
     HIDE_APP_DOWNLOAD_KEY: 'museHideAppDownload', // true なら左下の「Museアプリをダウンロード」ボタンを隠す(既定は表示)
     BOOKMARK_SORT_KEY: 'museBookmarkSort', // 'chat'(会話ごと)| 'added'(追加した順)
     // 左のアイコンの列の Muse Helper のボタンを出すか(false で隠す。既定は出す。dock.js)

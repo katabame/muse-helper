@@ -45,6 +45,7 @@
     [MuseHelper.COLLAPSE_KEY]: false,
     [MuseHelper.HIDE_INVITE_KEY]: false,
     [MuseHelper.HIDE_APP_DOWNLOAD_KEY]: false,
+    [MuseHelper.MORE_BOTTOM_KEY]: true,
     [MuseHelper.MINIMAP_KEY]: true,
     [MuseHelper.OWN_MARKDOWN_KEY]: true,
     [MuseHelper.BADGE_TOKENS_KEY]: true,
@@ -273,6 +274,8 @@
     viewExtras.appendChild(prefSwitch(MuseHelper.HIDE_INVITE_KEY, '「招待」ボタンを隠す', '画面右上の「招待」ボタンを表示しません'));
     viewExtras.appendChild(divider());
     viewExtras.appendChild(prefSwitch(MuseHelper.HIDE_APP_DOWNLOAD_KEY, '「Museアプリをダウンロード」ボタンを隠す', '画面左下のアイコンの列にある、アプリのダウンロードのボタンを表示しません'));
+    viewExtras.appendChild(divider());
+    viewExtras.appendChild(prefSwitch(MuseHelper.MORE_BOTTOM_KEY, 'メッセージの「その他」ボタンを下にそろえる', 'メッセージの横の「…」ボタンを、上下の中央ではなく吹き出しの下の端(最後の行の横)に出します'));
     view.appendChild(viewExtras);
     // 左のアイコンの列のボタン(dock.js)
     view.appendChild(el('h3', 'text-subheadline-emphasized text-text-secondary mt-3 mb-1.5', '左のアイコンの列のボタン'));

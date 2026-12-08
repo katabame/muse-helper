@@ -20,7 +20,7 @@
   "content_scripts": [
     {
       "matches": ["https://muse.ai/*"],
-      "js": ["common.js", "titlebar.js", "tooltip.js", "content.js", "settings-charts.js", "settings.js", "counter.js", "drafts.js", "draftlist.js", "sendkey.js", "bookmarks.js", "snippets.js", "prompts.js", "search.js", "activity.js", "guard.js", "layout.js", "sidebar-pin.js", "copy-markdown.js", "markdown-render.js", "own-markdown.js", "composer-markdown.js", "palette.js", "files-sort.js", "library-dates.js", "slash-commands.js", "search-dates.js", "ja-labels.js", "quote.js", "toc.js", "dock.js", "token-measure.js", "summary.js", "export.js", "chatnav.js", "guide.js", "keys.js", "reactions.js", "minimap.js", "whatsnew.js", "restore.js"],
+      "js": ["common.js", "titlebar.js", "tooltip.js", "content.js", "settings-charts.js", "settings.js", "counter.js", "drafts.js", "draftlist.js", "sendkey.js", "bookmarks.js", "snippets.js", "prompts.js", "search.js", "activity.js", "guard.js", "layout.js", "sidebar-pin.js", "copy-markdown.js", "markdown-render.js", "own-markdown.js", "composer-markdown.js", "palette.js", "files-sort.js", "library-dates.js", "slash-commands.js", "search-dates.js", "ja-labels.js", "quote.js", "toc.js", "dock.js", "token-measure.js", "more-button.js", "summary.js", "export.js", "chatnav.js", "guide.js", "keys.js", "reactions.js", "minimap.js", "whatsnew.js", "restore.js"],
       "run_at": "document_idle"
     },
     {
