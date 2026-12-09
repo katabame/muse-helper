@@ -6,7 +6,10 @@
 // 以降は設定画面を開かなくても queryClient.fetchQuery で取り直す。
 // さらに、その取得で使われた Next.js のサーバーアクションの呼び出し(POST + Next-Action ヘッダー)を
 // localStorage に覚えておき、ページを開き直したあとも(設定画面を開かずに)同じ呼び出しで取り直す。
-// Muse が更新されてアクションが変わると失敗するので、そのときは設定画面を一度開けば覚え直す。
+// Muse が更新されてアクションが変わると、呼び出しは HTTP 409(「Server Action unavailable.」・x-nextjs-action-not-found)で失敗する。
+// そのときは、Muse の今のページ(/ の HTML)が読み込むスクリプトをたどって、使用率を取るアクション(fetchSubscriptionAction)の
+// 新しい ID を探し、覚え直して取り直す(discoverAction。同じページでは1時間に1回まで)。
+// まだ何も覚えていないときも、ID が見つかれば {"includeAgreement":true} を送る呼び出しを自分で作って取る。
 // 結果は window.postMessage で isolated world の content.js / settings.js へ渡す。
 (() => {
   'use strict';
@@ -44,6 +47,53 @@
   let recipeFails = 0; // 続けて失敗した回数(2回で使えなくなったとみなす)
   const recipeOk = () => !!recipe && recipeFails < 2;
 
+  // ---------- 使用率を取るサーバーアクションの ID を、Muse のスクリプトから探す ----------
+  const ACTION_NAME = '"fetchSubscriptionAction"';
+  const CHUNK_RE = /static\/immutable\/chunks\/[\w-]+\.js/g;
+  const DISCOVER_KEY = 'museHelperUsageDiscoverAt';
+  const DISCOVER_GAP = 60 * 60 * 1000;
+  const DISCOVER_MAX = 800; // 読むスクリプトの数の上限
+  let discovering = null;
+  // force: 手動で取り直すとき(1時間の間隔を待たない)
+  function discoverAction(force = false) {
+    if (discovering) return discovering;
+    let last = 0;
+    try { last = Number(localStorage.getItem(DISCOVER_KEY)) || 0; } catch (e) {}
+    if (!force && Date.now() - last < DISCOVER_GAP) return Promise.resolve(null);
+    try { localStorage.setItem(DISCOVER_KEY, String(Date.now())); } catch (e) {}
+    discovering = (async () => {
+      // 開いているタブが古い版のままでも新しい ID が分かるよう、今の / の HTML から始める
+      const html = await (await origFetch.call(window, '/', { credentials: 'same-origin' })).text();
+      const seen = new Set();
+      const queue = [...new Set(html.match(CHUNK_RE) || [])];
+      let n = 0;
+      while (queue.length && n < DISCOVER_MAX) {
+        const batch = queue.splice(0, 8).filter((u) => !seen.has(u));
+        batch.forEach((u) => seen.add(u));
+        n += batch.length;
+        const texts = await Promise.all(batch.map((u) => origFetch.call(window, `/_next/${u}`).then((r) => (r.ok ? r.text() : '')).catch(() => '')));
+        for (const t of texts) {
+          const i = t.indexOf(ACTION_NAME);
+          if (i >= 0) {
+            const m = t.slice(Math.max(0, i - 300), i).match(/createServerReference\)\("([0-9a-f]{40,})"[^)]*$/);
+            if (m) return m[1];
+          }
+          for (const m of t.matchAll(CHUNK_RE)) if (!seen.has(m[0])) queue.push(m[0]);
+        }
+      }
+      return null;
+    })().catch(() => null).finally(() => { dbg.discoveredAt = new Date().toLocaleTimeString(); discovering = null; });
+    return discovering;
+  }
+  // 見つけた ID で呼び出しを作り直す(覚えていた呼び出しがあれば、ID だけ差し替える)
+  function useAction(id) {
+    const base = recipe || { url: '/', headers: { accept: 'text/x-component' }, body: '[{"includeAgreement":true}]' };
+    recipe = { ...base, headers: { ...base.headers, 'next-action': id }, at: Date.now(), discovered: true };
+    recipeFails = 0;
+    dbg.discoveredId = id.slice(0, 8);
+    try { localStorage.setItem(RECIPE_KEY, JSON.stringify(recipe)); } catch (e) {}
+  }
+
   const isUsageKey = (k) => Array.isArray(k) && k[0] === 'subscription' && k[2] === 'agreement';
 
   function post(type, payload) {
@@ -53,7 +103,7 @@
 
   function postStatus() {
     let err = lastError;
-    if (!opts && recipe && !recipeOk()) err = 'Muse が更新されたため、設定画面の「一般」を一度開き直してください';
+    if (!opts && recipe && !recipeOk()) err = 'Muse が更新され、使用率の取り方が分からなくなりました。ページを読み込み直すか、設定画面の「一般」を一度開いてください';
     post('usage-status', { auto: !!opts || recipeOk(), lastFetchAt, lastError: err, intervalMs: refreshMs() });
   }
 
@@ -145,12 +195,28 @@
   };
 
   // 覚えた呼び出しで取り直す(設定画面を開いていないとき)
-  async function replay() {
-    if (!recipeOk() || fetching) return;
+  const callRecipe = () => origFetch.call(window, recipe.url, { method: 'POST', headers: recipe.headers, body: recipe.body, credentials: 'same-origin' });
+  const actionGone = (res) => res.status === 409 || res.status === 404 || res.headers.has('x-nextjs-action-not-found');
+  async function replay(force = false) {
+    if (fetching) return;
+    if (!recipeOk()) {
+      // 覚えた呼び出しがない・使えなくなったときは、新しい ID を探してみる
+      const id = await discoverAction(force);
+      if (!id || (recipe && recipe.headers['next-action'] === id)) return;
+      useAction(id);
+    }
     fetching = true;
     lastAttemptAt = Date.now();
     try {
-      const res = await origFetch.call(window, recipe.url, { method: 'POST', headers: recipe.headers, body: recipe.body, credentials: 'same-origin' });
+      let res = await callRecipe();
+      if (actionGone(res)) {
+        // Muse が更新されてアクションの ID が変わった: 新しい ID を探して1回だけ取り直す
+        const old = recipe.headers['next-action'];
+        const id = await discoverAction(force);
+        if (!id || id === old) { recipeFails = 2; throw new Error(`HTTP ${res.status}(Muse の更新で使用率の取り方が変わりました)`); }
+        useAction(id);
+        res = await callRecipe();
+      }
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const d = parseUsage(await res.text());
       if (!d) throw new Error('応答に使用率が含まれていません');
@@ -240,6 +306,8 @@
       fetching = false;
       postStatus();
     }
+    // Muse 自身の取得が失敗したとき(開いたままのタブが古い版のままなど)は、覚えた呼び出しで取り直す
+    if (lastError) await replay();
   }
 
   function tick() {
@@ -253,7 +321,7 @@
     // ただし、ほかのタブが間隔の内に取りに行っていれば任せる
     if (fetching || !intervalKnown() || Date.now() - Math.max(lastFetchAt, lastAttemptAt, sharedAt()) < refreshMs()) return;
     if (qc && opts) { markShared(); refresh(); }
-    else if (recipeOk()) { markShared(); replay(); }
+    else { markShared(); replay(); } // 覚えた呼び出しがなければ、新しく探す(1時間に1回まで)
   }
 
   // 調査用: Muse の QueryClient(devtools-main.js から使う。見つかっていなければ探す)
@@ -261,10 +329,11 @@
 
   // 調査用: 今すぐ取り直す(devtools-main.js から使う)
   window.__museUsageRefresh = async () => {
-    if (!(qc && opts) && recipeOk()) await replay();
-    else if (!qc) return { ok: false, reason: 'QueryClient が見つかっていません' };
-    else if (!opts) return { ok: false, reason: '取得処理をまだ覚えていません(設定画面の「一般」を一度開いてください)' };
-    else await refresh();
+    if (qc && opts) await refresh();
+    else {
+      await replay(true);
+      if (!lastFetchAt && !recipeOk()) return { ok: false, reason: lastError || '取得の方法が分かりません(設定画面の「一般」を一度開いてください)' };
+    }
     return { ok: !lastError, lastError, lastFetchAt: lastFetchAt ? new Date(lastFetchAt).toLocaleTimeString() : null };
   };
 
