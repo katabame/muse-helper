@@ -67,24 +67,6 @@ globalThis.MuseHelper = (() => {
     for (const [re, total, plan, official] of PLAN_TOKENS) if (re.test(s)) return { total, plan, official };
     return null;
   }
-  // 「/status」の記録(token-measure.js)から、1% あたりのトークン数を出す。
-  // 同じ週の、使用率の分かる最初と最後の結果の差を使う(新しい週から見て、使用率の差が2%以上あるもの)。
-  // 使用率は整数なので、差には ±1% の幅がある → { per, lo, hi, du, dt, from, to }。
-  // 測れないときは、今週の途中経過 { pending: { du, dt, from, to } } か null
-  function measureFromStatus(data) {
-    const list = ((data && data.status) || []).filter((s) => s && Number.isFinite(s.used) && Number.isFinite(s.total) && s.week != null);
-    const weeks = [...new Set(list.map((s) => s.week))].sort((a, b) => b - a);
-    let pending = null;
-    for (const w of weeks) {
-      const ws = list.filter((s) => s.week === w).sort((a, b) => a.at - b.at);
-      const a = ws[0], b = ws[ws.length - 1];
-      const du = b.used - a.used, dt = b.total - a.total;
-      if (a === b || dt <= 0 || du < 0) continue;
-      if (du >= 2) return { per: dt / du, lo: dt / (du + 1), hi: dt / (du - 1), du, dt, from: a.at, to: b.at };
-      if (!pending) pending = { du, dt, from: a.at, to: b.at };
-    }
-    return pending ? { pending } : null;
-  }
   // 「7,200万」「1億」「2.5億」「8,000」
   function tokenText(n) {
     if (!Number.isFinite(n)) return '—';
@@ -642,7 +624,6 @@ globalThis.MuseHelper = (() => {
     ['ja-labels', 'そのほかの英語の表示', '「/status」の結果の表・設定の「Passwords」・フィードの時刻の日時を日本語で表示します'],
     ['quote', '引用して返信', 'メッセージの一部を選ぶと「引用」ボタンを出し、押すと入力欄に引用の形で入れます'],
     ['toc', '自分の質問の目次', '開いている会話の、自分が送ったメッセージの冒頭を並べたパネル(Alt+O)'],
-    ['token-measure', 'トークン数の実測', '「/status」の累計や、「/usage on」で返信に出るトークン数から、1週間のトークン数を測る'],
     ['more-bottom', '「その他」ボタンの位置', 'メッセージの「その他」ボタンを、吹き出しの下の端にそろえる'],
     ['muse-dialogs', 'Muse のダイアログの移動', '「キーボードショートカット」「アプリをダウンロード」「問題を報告」を、動かしたり折りたたんだりできるようにする'],
     ['dock-buttons', '左のアイコンの列のボタン', 'ライブラリの下の、コマンドパレット・ブックマーク・下書き・目次を開くボタン'],
@@ -711,7 +692,7 @@ globalThis.MuseHelper = (() => {
     WHATS_NEW_KEY: 'museWhatsNew', // { from, to } 新しい版にしたあと、まだ見ていない変更点(background.js が更新時に設定し、whatsnew.js が閉じたら消す)
     USAGE_INTERVAL_ATTR: 'data-muse-helper-usage-interval', // 使用率の自動取得の間隔(ミリ秒)を usage-main.js(MAIN world)へ伝える属性
     HISTORY_KEY: 'museUsageHistory', // [{ used, at }, ...] 使用率の記録(直近ペースの計算用)
-    TOKEN_MEASURE_KEY: 'museTokenMeasure', // { seg, ids, samples: [{ at, used, pct, tokens, n }] } 1% あたりのトークン数の実測(token-measure.js)
+    RETIRED_KEYS: ['museTokenMeasure'], // 消した機能のデータ(トークン数の実測)。バックアップに入れず、background.js が起動のたびに消す
     WEEKS_KEY: 'museUsageWeeks', // { [週の始まり(ms)]: { end, used, pts: [[週の始まりからの時間(h), 使用率]] } } 週ごとの使用率(最大26週。content.js が記録)
     BOOKMARKS_KEY: 'museBookmarks', // { [メッセージID]: { path, title, text, at, user, savedAt } }。フィードの記事は { [feed:記事の ID]: { kind: 'feed', unit, path: '/feed', headline, text, at, savedAt } }
     FEED_IMG_PREFIX: 'museFeedImg:', // + 記事の ID: { icon, images: [data URL] } ブックマークしたフィードの記事の画像(縮小したもの)
@@ -838,7 +819,7 @@ globalThis.MuseHelper = (() => {
     resetDate, forecast, severity, when, projText,
     composerInput, chatInput, composerLayout, charCount,
     PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, mdStamp, mdMessage, mdDocument, saveMarkdown, toast, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
-    shortDate, fullDate, showText, weeklyTokens, tokenText, measureFromStatus, chime, addWeekSample,
+    shortDate, fullDate, showText, weeklyTokens, tokenText, chime, addWeekSample,
     FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, threadRowName, threadDisplayName, isThreadPath, everyTick,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)
     fmt12: () => document.documentElement.getAttribute('data-muse-ts-format') === '12',
@@ -896,15 +877,15 @@ globalThis.MuseHelper = (() => {
   // バックアップ(ファイルへの書き出し・更新前の写し)に入れないキー(その環境だけの状態や、一時的な記録)
   const BACKUP_SKIP = [M.UPDATE_KEY, M.NOTIFIED_KEY, M.SUMMARY_PROMPTED_KEY, M.DEV_RELOAD_KEY, M.WHATS_NEW_KEY, M.UPDATER_KEY,
     M.PROMPTS_KEY, // 送った文章がそのまま入るので、ファイルに出さない
-    UPDATE_BACKUP_KEY, UPDATE_RESTORE_KEY];
+    UPDATE_BACKUP_KEY, UPDATE_RESTORE_KEY, ...M.RETIRED_KEYS];
   const backupKey = (k) => /^muse/.test(k) && !BACKUP_SKIP.includes(k);
   // 更新の間にも正しく変わりうるキー(中身が変わっても「更新前に戻す」かを聞かない。なくなったときは戻す)
-  const VOLATILE = [M.USAGE_KEY, M.HISTORY_KEY, M.WEEKS_KEY, M.TOKEN_MEASURE_KEY, M.ACTIVITY_KEY, M.DRAFTS_KEY, M.DRAFT_HISTORY_KEY, M.PALETTE_RECENT_KEY,
+  const VOLATILE = [M.USAGE_KEY, M.HISTORY_KEY, M.WEEKS_KEY, M.ACTIVITY_KEY, M.DRAFTS_KEY, M.DRAFT_HISTORY_KEY, M.PALETTE_RECENT_KEY,
     M.THREAD_NAMES_KEY, M.GUIDE_SEEN_KEY];
   // 利用者に見せる名前(ないキーは「そのほかの設定」にまとめる)
   const LABELS = {
     [M.DRAFTS_KEY]: '下書き', [M.DRAFT_HISTORY_KEY]: '以前の下書き', [M.BOOKMARKS_KEY]: 'ブックマーク', [M.SNIPPETS_KEY]: '定型文',
-    [M.ACTIVITY_KEY]: '利用の記録', [M.HISTORY_KEY]: '使用率の記録', [M.WEEKS_KEY]: '週ごとの使用率', [M.TOKEN_MEASURE_KEY]: 'トークン数の実測', [M.USAGE_KEY]: '使用率', [M.SHORTCUT_KEYS_KEY]: 'ショートカットのキー',
+    [M.ACTIVITY_KEY]: '利用の記録', [M.HISTORY_KEY]: '使用率の記録', [M.WEEKS_KEY]: '週ごとの使用率', [M.USAGE_KEY]: '使用率', [M.SHORTCUT_KEYS_KEY]: 'ショートカットのキー',
     [M.MUTED_CHATS_KEY]: '通知をミュートした会話', [M.ADVANCED_KEY]: '上級者モードの設定', [M.THREAD_NAMES_KEY]: '会話の名前', [M.PALETTE_RECENT_KEY]: 'コマンドパレットの履歴',
   };
   // 「ブックマーク・定型文・そのほかの設定 3項目」のように

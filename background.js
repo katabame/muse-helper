@@ -2,6 +2,8 @@
 importScripts('common.js');
 const { UPDATE_KEY, API_LATEST, ADVANCED_KEY } = MuseHelper;
 const ALARM = 'museUpdateCheck';
+// 消した機能のデータを消す(起動のたびに。バックアップから戻したときに入っても、次の起動で消える)
+chrome.storage.local.remove(MuseHelper.RETIRED_KEYS).catch(() => {});
 const DISK_ALARM = 'museDiskCheck'; // フォルダの確認(1分ごと。muse.ai のタブを表示していない間の予備。GitHub には通信しない)
 
 async function check() {
