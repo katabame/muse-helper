@@ -1,4 +1,4 @@
-// ウィンドウのタイトルバー(isolated world)。Muse の設定画面と Muse Helper のパネルの一番上に付ける。
+// ウィンドウのタイトルバー(isolated world)。Muse の設定画面と Muse Helper のパネル、Muse のいくつかのダイアログ(muse-dialogs.js)の一番上に付ける。
 // - 左に名前、右に折りたたみと閉じるボタン。折りたたむとタイトルバーだけになる。ドラッグで動かせるのはタイトルバーだけ
 // - 動かす量は CSS の translate に足す(パネルの top / left / transform や、Muse の開閉のアニメーションとぶつからないように)
 // - Muse Helper のパネルは、いくつでも開いたままにできる。押したものが一番前に出て、Esc は1つだけ閉じる。
@@ -128,8 +128,8 @@
     }
   });
   window.addEventListener('pointerdown', (e) => {
-    const d = settingsDialog();
-    const w = ownWindow(e.target) || (d && d.contains(e.target) && d);
+    const d = barDialogs().find((x) => x.contains(e.target));
+    const w = ownWindow(e.target) || d;
     if (w) M.raise(w);
   }, true);
 
@@ -141,8 +141,8 @@
     const o = w ? open.find((x) => x.w === w) : e.target === document.body ? open[open.length - 1] : null;
     if (!o) {
       // チャットで押した Esc で、Muse の設定画面が閉じないように(取り消された Esc では閉じない)
-      const d = settingsOnly();
-      if (d && e.target !== document.body && !d.contains(e.target)) e.preventDefault();
+      const ds = freeOnly();
+      if (ds && e.target !== document.body && !ds.some((d) => d.contains(e.target))) e.preventDefault();
       return;
     }
     if (!o.onEsc || o.onEsc(e) === false) return;
@@ -160,19 +160,32 @@
   style.textContent += `
     body:has(> [role="dialog"] > * > .${BAR}) { pointer-events: auto !important; }
     [${THROUGH}] { display: none !important; }
-    /* 設定画面から開いたメニューや確認のダイアログが、後ろに隠れないように */
-    body:has(> [role="dialog"] > * > .${BAR}) > :is([data-radix-popper-content-wrapper], [data-slot$="dialog-overlay"], [data-slot$="dialog-content"]:not(:has(> * > .${BAR}))) { z-index: ${Z + 500} !important; }`;
-  const settingsDialog = () => { const b = document.querySelector(`body > [role="dialog"][data-state="open"] > * > .${BAR}`); return b && b.closest('[role="dialog"]'); };
+    /* 設定画面などから開いたメニュー・選択肢・確認のダイアログが、後ろに隠れないように */
+    body:has(> [role="dialog"] > * > .${BAR}) > :is([data-radix-popper-content-wrapper], div:has(> [data-slot="select-content"]), [data-slot$="dialog-overlay"], [data-slot$="dialog-content"]:not(:has(> * > .${BAR}))) { z-index: ${Z + 500} !important; }`;
+  // タイトルバーを付けた Muse のダイアログ(設定画面と、muse-dialogs.js が付けたもの)
+  const SETTINGS = 'data-mh-settings';
+  const barDialogs = () => [...document.querySelectorAll(`body > [role="dialog"][data-state="open"]`)].filter((d) => d.querySelector(`:scope > * > .${BAR}`));
   // 開いているダイアログとメニュー(アイコンの説明と、閉じる途中のものは除く)
   const LAYERS = '[data-radix-popper-content-wrapper]:has(:is([role="menu"], [role="listbox"], [role="dialog"])[data-state="open"]), ' +
+    'body > div:has(> [role="listbox"][data-state="open"]), ' + // 選んでいる項目の位置に出す選択肢(外枠が上と違う)
     'body > :is([role="dialog"], [role="alertdialog"])[data-state="open"]';
-  // 開いている Muse のダイアログやメニューが設定画面だけなら、その設定画面
+  // 開いている Muse のダイアログやメニューが、タイトルバーを付けたダイアログだけなら、それらの一覧
+  function freeOnly() {
+    const ds = barDialogs();
+    return ds.length && [...document.querySelectorAll(LAYERS)].every((x) => ds.includes(x)) ? ds : null;
+  }
+  // 開いている Muse のダイアログやメニューが、タイトルバーを付けたダイアログだけで、設定画面が開いていれば、その設定画面
   function settingsOnly() {
-    const d = settingsDialog();
-    return d && [...document.querySelectorAll(LAYERS)].every((x) => x === d) ? d : null;
+    const ds = freeOnly();
+    return (ds && ds.find((d) => d.hasAttribute(SETTINGS))) || null;
   }
   // 設定画面にタイトルバーを足したとき(settings.js): 一番前に出し、直前にある幕を消す
   M.freeSettings = (dialog) => {
+    dialog.setAttribute(SETTINGS, '');
+    M.freeDialog(dialog);
+  };
+  // Muse のダイアログにタイトルバーを足したとき: 一番前に出し、直前にある幕を消す(開いたまま後ろを使えるようにする)
+  M.freeDialog = (dialog) => {
     open.push({ w: dialog });
     M.raise(dialog);
     for (let e = dialog.previousElementSibling, n = 0; e && n < 3; e = e.previousElementSibling, n++) {
@@ -197,14 +210,14 @@
 
   // 合図は押したあと(クリックのとき)に出る。押した瞬間に開くメニューも閉じるメニューもあるので、押す前と今のどちらかが設定画面だけなら取り消す
   let keep = false;
-  window.addEventListener('pointerdown', () => { keep = !!settingsOnly(); }, true);
-  window.addEventListener('dismissableLayer.pointerDownOutside', (e) => { if (keep || settingsOnly()) e.preventDefault(); }, true);
+  window.addEventListener('pointerdown', () => { keep = !!freeOnly(); }, true);
+  window.addEventListener('dismissableLayer.pointerDownOutside', (e) => { if (keep || freeOnly()) e.preventDefault(); }, true);
 
   // node が、Muse の設定画面に伝えたくない場所(Muse Helper のパネルの中か、設定画面の外)にあるか
   function outside(node) {
     if (ownWindow(node)) return true;
-    const d = node && settingsOnly();
-    return !!d && !d.contains(node);
+    const ds = node && freeOnly();
+    return !!ds && !ds.some((d) => d.contains(node));
   }
   const root = document.documentElement;
   for (const t of ['focusin', 'wheel', 'touchmove']) {
