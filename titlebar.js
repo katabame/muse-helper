@@ -136,6 +136,7 @@
   // Esc: フォーカスのあるパネル(どこにもなければ一番前のパネル)だけを閉じる。チャットの入力欄などで押したときは閉じない
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape' || !e.isTrusted || e.isComposing || e.keyCode === 229) return;
+    if (M.capturingKey && M.capturingKey(e.target)) return; // ショートカットのキーの割り当てを待っている(Esc はやめるのに使う)
     open = open.filter((o) => o.w.isConnected);
     const w = ownWindow(e.target);
     const o = w ? open.find((x) => x.w === w) : e.target === document.body ? open[open.length - 1] : null;

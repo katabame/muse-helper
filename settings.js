@@ -1,6 +1,7 @@
 // muse.ai の設定ダイアログに「Muse Helper」の項目を追加する(isolated world)。
 // サイドバーに項目を足し、選ばれている間だけ右側の本来のページを隠して独自ページを表示する。
 // Muse 側(React)が管理する要素の属性は書き換えず、CSS とダイアログに付けたクラスだけで切り替える。
+// 独自ページには項目の一覧だけを出し、押した項目を別のウィンドウ(Muse Helper のパネル。下の「項目ごとのウィンドウ」)で開く。
 (() => {
   'use strict';
   const TS_FMT_KEY = 'museTsFormat'; // '12' | '24'(content.js / timestamps.js が参照)
@@ -92,6 +93,12 @@
     .${OPEN} [${RIGHT}] > .${PANE} { display: flex; }
     /* 独自ページ表示中は、本来の選択中項目のハイライトを消す */
     .${OPEN} button[data-active="true"]:not(.${NAV}):not(:hover) { background-color: transparent !important; }
+    /* 項目ごとのウィンドウ(見出しはタイトルバーに出すので、中の最初の見出しは隠す) */
+    .muse-helper-setwin { position: fixed; top: max(24px, 8vh); left: calc(50% - min(300px, 50vw - 16px)); width: min(600px, calc(100vw - 32px));
+      max-height: min(80vh, 820px); display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden;
+      border: 1px solid rgba(0,0,0,.1); border-radius: 14px; box-shadow: 0 8px 32px rgba(0,0,0,.18); pointer-events: auto; }
+    html.dark .muse-helper-setwin { border-color: rgba(255,255,255,.1); }
+    .muse-helper-setwin-body > * > h2:first-child { display: none; }
     .${PANE} [role="radio"] { cursor: pointer; }
     .${PANE} [role="radio"] .muse-helper-check { visibility: hidden; }
     .${PANE} [role="radio"][aria-checked="true"] .muse-helper-check { visibility: visible; }
@@ -210,21 +217,9 @@
     return b;
   }
 
-  // ---------- 右側のページ ----------
-  function buildPane() {
-    const pane = el('div', `${PANE} flex flex-col min-h-0 flex-1 overflow-y-auto`);
-
-    const header = el('div', 'z-10 hidden md:block');
-    const headerRow = el('div', 'relative z-10 flex shrink-0 items-center h-15 pe-6 ps-6');
-    headerRow.appendChild(el('h2', 'text-title-3-emphasized text-text-primary', 'Muse Helper'));
-    header.appendChild(headerRow);
-
-    const body = el('div', 'space-y-6 pb-4 px-6');
-    body.appendChild(buildPaceSection());
-    body.appendChild(buildActivitySection());
-    body.appendChild(buildStatsSection());
-    body.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', 'メッセージの時刻'));
-
+  function buildTimeSection() {
+    const wrap = el('div', 'space-y-1.5');
+    wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', 'メッセージの時刻'));
     const group = el('div', 'flex flex-col gap-2');
     group.appendChild(radioCard('mode', '時刻の表示内容', [
       { value: 'abs', title: '時刻のみ', example: '例: 15:05' },
@@ -240,9 +235,13 @@
     extras.appendChild(divider());
     extras.appendChild(prefSwitch(MuseHelper.RESP_TIME_KEY, '応答時間', `${MuseHelper.otherName()}の返信の時刻に「・12秒で応答」のように添えます`));
     group.appendChild(extras);
-    body.appendChild(group);
+    wrap.appendChild(group);
+    return wrap;
+  }
 
-    body.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '表示'));
+  function buildViewSection() {
+    const wrap = el('div', 'space-y-1.5');
+    wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '表示'));
     const view = el('div', 'flex flex-col gap-2');
     view.appendChild(radioCard('width', '本文の幅', [
       { value: 'narrow', title: '狭い', example: '標準の約0.8倍' },
@@ -290,11 +289,15 @@
     view.appendChild(dock);
     view.appendChild(el('div', 'px-3 pt-1.5 text-caption-1 text-text-secondary',
       '画面の左のアイコンの列の「ライブラリ」の下に、Muse Helper のパネルを開くボタンを並べます。オフにしたボタンは表示しません。'));
-    body.appendChild(view);
+    wrap.appendChild(view);
+    return wrap;
+  }
 
-    body.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '入力'));
+  function buildInputSection() {
+    const wrap = el('div', 'space-y-1.5');
+    wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', '入力'));
     const input = el('div', 'flex flex-col gap-2');
-    body.appendChild(input);
+    wrap.appendChild(input);
     input.appendChild(radioCard('sendkey', '送信キー', [
       { value: 'enter', title: 'Enter で送信', example: 'Muse の標準の動き(Shift+Enter で改行)' },
       { value: 'mod-enter', title: 'Ctrl/⌘+Enter で送信', example: 'Enter で改行します。長い文章を書くときの誤送信を防げます' },
@@ -311,23 +314,97 @@
       { value: 'both', title: '両方', example: '入力欄の中で色付けし、上にプレビューも出します' },
       { value: 'off', title: '表示しない', example: 'Muse の入力欄のまま' },
     ], (v) => setLayout(MuseHelper.COMPOSER_MD_KEY, v)));
-    body.appendChild(buildSnippetsSection());
-    body.appendChild(buildShortcutsSection());
-    body.appendChild(buildBookmarksSection());
+    return wrap;
+  }
 
-    body.appendChild(buildNotifySection());
-    body.appendChild(buildDraftsSection());
-    body.appendChild(buildPromptsSection());
-    body.appendChild(buildBackupSection());
-    body.appendChild(buildUpdateSection());
-    body.appendChild(buildAdvancedSection());
-    body.appendChild(buildDevSection());
+  // ---------- 右側のページ ----------
+  function buildPane() {
+    const pane = el('div', `${PANE} flex flex-col min-h-0 flex-1 overflow-y-auto`);
+
+    const header = el('div', 'z-10 hidden md:block');
+    const headerRow = el('div', 'relative z-10 flex shrink-0 items-center h-15 pe-6 ps-6');
+    headerRow.appendChild(el('h2', 'text-title-3-emphasized text-text-primary', 'Muse Helper'));
+    header.appendChild(headerRow);
+
+    const body = el('div', 'space-y-6 pb-4 px-6');
+    GROUPS.forEach(([name, ids], gi) => {
+      const wrap = el('div', 'space-y-1.5');
+      wrap.appendChild(el('h2', 'text-subheadline-emphasized text-text-secondary mb-1.5', name));
+      const card = el('div', 'bg-fill-secondary-elevated rounded-16 p-1.5');
+      ids.forEach((id, i) => {
+        const sec = SECTIONS[id];
+        if (i) card.appendChild(divider());
+        card.appendChild(actionRow('muse-helper-sec-open', 'button', sec.title, sec.sub, () => openSection(id),
+          MuseHelper.icon(ICON_WINDOW, { size: 16 })));
+      });
+      wrap.appendChild(card);
+      if (!gi) wrap.appendChild(el('div', 'px-3 pt-1.5 text-caption-1 text-text-secondary',
+        '項目ごとに別のウィンドウで開きます。ウィンドウはいくつでも開いたままにでき、設定画面を閉じても残ります。'));
+      body.appendChild(wrap);
+    });
     body.appendChild(buildLinksSection());
 
     pane.append(header, body);
     syncPane(pane);
     return pane;
   }
+
+  // ---------- 項目ごとのウィンドウ ----------
+  // 設定画面の「Muse Helper」のページには項目の一覧だけを出し、押した項目を別のウィンドウ(Muse Helper のパネル)で開く。
+  // ウィンドウの中身も PANE なので、syncAll で表示が更新される。同じ項目のウィンドウは1つだけ
+  const WIN = 'muse-helper-set-'; // + 項目の id
+  const ICON_WINDOW = 'M14 4h6v6M20 4l-8 8M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4';
+  const SECTIONS = {
+    time: { title: 'メッセージの時刻', sub: '時刻の表示内容と表記・日付の区切り線・応答時間', build: buildTimeSection },
+    view: { title: '表示', sub: '本文の幅・文字の大きさ・ミニマップ・Markdown・左のアイコンの列のボタンなど', build: buildViewSection },
+    input: { title: '入力', sub: '送信キー・残りが少ないときの送信前の確認・入力中の Markdown', build: buildInputSection },
+    snippets: { title: '定型文', sub: '定型文の登録と編集', build: buildSnippetsSection },
+    shortcuts: { title: 'キーボードショートカット', sub: 'キーの割り当ての変更', build: buildShortcutsSection },
+    pace: { title: '使用ペース', sub: '使用ペースの予測・推移のグラフ・週ごとの比較・トークン数の目安', build: buildPaceSection },
+    activity: { title: '利用の記録', sub: '日ごとのメッセージ数・週次サマリーの画像・会話の書き出し', build: buildActivitySection },
+    stats: { title: 'この会話', sub: '開いている会話のメッセージ数など', build: buildStatsSection },
+    bookmarks: { title: 'ブックマーク', sub: '一覧・サイドバーの件数・過去のメッセージの読み込み', build: buildBookmarksSection },
+    notify: { title: '通知', sub: '使用率・リセット・返信の通知と音・ミュートした会話', build: buildNotifySection },
+    drafts: { title: '下書き', sub: '自動保存・一覧・削除', build: buildDraftsSection },
+    prompts: { title: '送信履歴', sub: '送信したプロンプトの記録と消去', build: buildPromptsSection },
+    backup: { title: 'バックアップ', sub: 'ファイルへの書き出しと読み込み・更新前のバックアップ', build: buildBackupSection },
+    update: { title: 'アップデート', sub: 'バージョンの確認と更新・自動更新のフォルダ・この版の変更点', build: buildUpdateSection },
+    advanced: { title: '上級者向け', sub: '確認の間隔・リリースチャンネル・機能ごとのオン/オフ', build: buildAdvancedSection },
+    dev: { title: '開発者向け', sub: 'デベロッパーモード・調査用のツール', build: buildDevSection },
+  };
+  const GROUPS = [
+    ['表示と入力', ['time', 'view', 'input', 'snippets', 'shortcuts']],
+    ['使用状況と通知', ['pace', 'activity', 'stats', 'bookmarks', 'notify']],
+    ['データと管理', ['drafts', 'prompts', 'backup', 'update', 'advanced', 'dev']],
+  ];
+
+  // 項目のウィンドウを開く(開いていれば前に出す)。開いたウィンドウを返す
+  function openSection(id) {
+    const sec = SECTIONS[id];
+    if (!sec) return null;
+    let w = document.getElementById(WIN + id);
+    if (w) {
+      MuseHelper.unfold(w);
+      MuseHelper.raise(w);
+      return w;
+    }
+    w = el('div', 'muse-helper-setwin bg-bg-primary dark:bg-fill-primary');
+    w.id = WIN + id;
+    w.lang = 'ja';
+    w.setAttribute('role', 'region');
+    w.setAttribute('aria-label', `Muse Helper の設定: ${sec.title}`);
+    const pane = el('div', `${PANE} muse-helper-setwin-body min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4`);
+    pane.appendChild(sec.build());
+    const close = () => {
+      if (pane.querySelector('.muse-helper-shortcuts')) stopCapturing();
+      w.remove();
+    };
+    w.append(MuseHelper.titleBar(`Muse Helper — ${sec.title}`, close), pane);
+    document.body.appendChild(w);
+    syncPane(pane);
+    return w;
+  }
+  MuseHelper.openSettingsSection = openSection;
 
   // 選択肢のカード(行をクリックで選択、選ばれた行にチェック)
   function radioCard(groupName, label, options, onChoose) {
@@ -724,15 +801,15 @@
   }
 
   // target で押したキーを、割り当てとして受け付けるか(keys.js は、その間ショートカットを使わない)。
-  // 設定画面は開いたままチャットに移れるので、ほかの場所で押したキーは受け付けない
+  // ウィンドウは開いたままチャットに移れるので、「キーボードショートカット」のウィンドウの外で押したキーは受け付けない
   MuseHelper.capturingKey = (target) => {
-    const p = capturing && document.querySelector(`.${OPEN} .${PANE}`);
-    return !!p && (target === document.body || p.closest('[role="dialog"]').contains(target));
+    const w = capturing && document.getElementById(WIN + 'shortcuts');
+    return !!w && (target === document.body || w.contains(target));
   };
 
   // キーの割り当ての受け付け(変更を押したあとの次のキー)。
-  // Muse Helper のページが表示されている間だけ受け付ける(Esc 以外の方法で設定を閉じたり、ほかの項目に移ったりしたら、
-  // 待つのをやめる。そうしないと、ページのどこでもキーが効かなくなる)
+  // 「キーボードショートカット」のウィンドウの中で押したキーだけを受け付ける(ほかの場所で押したら待つのをやめる。
+  // そうしないと、ページのどこでもキーが効かなくなる)
   document.addEventListener('keydown', (e) => {
     if (!capturing) return;
     if (!MuseHelper.capturingKey(e.target)) { stopCapturing(); return; }
@@ -981,15 +1058,9 @@
     const same = snippets.find((x) => x.text.trim() === preset.text.trim());
     snippetEditing = same ? same.id : 'new';
     snippetPreset = same ? null : preset;
-    if (!(await MuseHelper.openSettings())) {
-      snippetEditing = null;
-      snippetPreset = null;
-      MuseHelper.toast('設定画面を開けませんでした。設定画面を開いてから、「Muse Helper」の「定型文」で追加してください');
-      return;
-    }
+    const w = openSection('snippets');
     syncAll(syncSnippets);
-    const s = findSettings();
-    const form = s && s.right.querySelector('.muse-helper-snippets textarea');
+    const form = w.querySelector('.muse-helper-snippets textarea');
     if (form) setTimeout(() => form.scrollIntoView({ block: 'center' }), 50);
   };
 
@@ -1882,7 +1953,6 @@
   // ---------- 開閉 ----------
   function setOpen(s, open) {
     s.dialog.classList.toggle(OPEN, open);
-    if (!open) stopCapturing();
     const nav = s.navList.querySelector('.' + NAV);
     if (nav) nav.setAttribute('data-active', String(open));
   }
