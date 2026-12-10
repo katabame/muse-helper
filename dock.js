@@ -9,13 +9,94 @@ MuseHelper.feature('dock-buttons', () => {
   'use strict';
   const M = MuseHelper;
   const GROUP = 'muse-helper-dock';
-  // [id, 名前, 表示の設定のキー, 開いているパネルの要素の ID, 入口の名前, ショートカットの id, アイコン]
+  // [id, 名前, 表示の設定のキー, 開いているパネルの要素の ID, 入口の名前, ショートカットの id, アイコン(部品ごとの path)]
+  // 部品は、マウスを乗せたときのアニメーション(下の ANIMS)で別々に動かすために分けている
   const BUTTONS = [
-    ['palette', 'コマンドパレット', M.DOCK_PALETTE_KEY, 'muse-helper-palette', 'palette', 'palette', 'M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V9z'],
-    ['bookmarks', 'ブックマーク', M.DOCK_BOOKMARKS_KEY, 'muse-helper-bookmarks', 'bookmarks', 'bookmarks', 'M12 3.6l2.55 5.17 5.7.83-4.12 4.02.97 5.68L12 16.62l-5.1 2.68.97-5.68L3.75 9.6l5.7-.83z'],
-    ['drafts', '下書きの一覧', M.DOCK_DRAFTS_KEY, 'muse-helper-draftlist', 'draftList', 'drafts', 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4'],
-    ['toc', '自分の質問の目次', M.DOCK_TOC_KEY, 'muse-helper-toc', 'toc', 'toc', 'M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01'],
+    ['palette', 'コマンドパレット', M.DOCK_PALETTE_KEY, 'muse-helper-palette', 'palette', 'palette', ['M9 9V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V9z']],
+    ['bookmarks', 'ブックマーク', M.DOCK_BOOKMARKS_KEY, 'muse-helper-bookmarks', 'bookmarks', 'bookmarks', ['M12 3.6l2.55 5.17 5.7.83-4.12 4.02.97 5.68L12 16.62l-5.1 2.68.97-5.68L3.75 9.6l5.7-.83z']],
+    ['drafts', '下書きの一覧', M.DOCK_DRAFTS_KEY, 'muse-helper-draftlist', 'draftList', 'drafts', ['M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4', 'M4 21.6h7']],
+    ['toc', '自分の質問の目次', M.DOCK_TOC_KEY, 'muse-helper-toc', 'toc', 'toc',
+      ['M4.5 6h.01', 'M4.5 12h.01', 'M4.5 18h.01', 'M9 6h11', 'M9 12h11', 'M9 18h11']],
   ];
+
+  // ---------- マウスを乗せたときのアニメーション ----------
+  // Muse のドックのアイコン(Lottie)と同じく、乗せるたびに1回(約0.8秒)動いて元の形に戻る。
+  // 動かしている途中に乗せ直しても、始めからはやり直さない。「視差効果を減らす」の設定のときは動かさない
+  const SPRING = 'cubic-bezier(.34,1.4,.64,1)';
+  const draw = (from, to) => [{ strokeDashoffset: from }, { strokeDashoffset: to }];
+  const ANIMS = {
+    // ⌘ の形: 少し縮んでから、はずみをつけて 90° 回る(回ったあとも同じ形)
+    palette: ([p]) => [[p, [
+      { transform: 'rotate(0) scale(1)' },
+      { transform: 'rotate(-14deg) scale(.84)', offset: .2, easing: SPRING },
+      { transform: 'rotate(98deg) scale(1.06)', offset: .7 },
+      { transform: 'rotate(90deg) scale(1)' },
+    ], { duration: 800, easing: 'ease-out' }]],
+    // 星: つぶれてから跳ね、1/5 回って(回ったあとも同じ形)着地する
+    bookmarks: ([p]) => [[p, [
+      { transform: 'translateY(0) rotate(0) scale(1, 1)' },
+      { transform: 'translateY(1.5px) rotate(0) scale(1.16, .8)', offset: .16 },
+      { transform: 'translateY(-4px) rotate(40deg) scale(.94, 1.08)', offset: .45 },
+      { transform: 'translateY(.8px) rotate(72deg) scale(1.12, .88)', offset: .7 },
+      { transform: 'translateY(-.4px) rotate(72deg) scale(.98, 1.02)', offset: .85 },
+      { transform: 'translateY(0) rotate(72deg) scale(1, 1)' },
+    ], { duration: 850, easing: 'ease-in-out' }]],
+    // 鉛筆: 揺れながら右へ動いて線を書き、戻る。書いた線は消える
+    drafts: ([pen, line]) => [
+      [pen, [
+        { transform: 'translateX(0) rotate(0)' },
+        { transform: 'translateX(1.5px) rotate(-10deg)', offset: .2 },
+        { transform: 'translateX(3.5px) rotate(6deg)', offset: .4 },
+        { transform: 'translateX(6px) rotate(-6deg)', offset: .6 },
+        { transform: 'translateX(0) rotate(0)', easing: SPRING },
+      ], { duration: 850, easing: 'ease-in-out' }],
+      [line, [
+        { strokeDashoffset: 1, opacity: 1 },
+        { strokeDashoffset: 0, opacity: 1, offset: .6 },
+        { strokeDashoffset: 0, opacity: 1, offset: .75 },
+        { strokeDashoffset: 0, opacity: 0 },
+      ], { duration: 850, easing: 'ease-out' }],
+    ],
+    // 目次: 点が順に弾み、行の線が順に描き直される
+    toc: (parts) => parts.map((p, i) => i < 3
+      ? [p, [{ transform: 'scale(0)' }, { transform: 'scale(1.6)', offset: .6 }, { transform: 'scale(1)' }],
+        { duration: 380, delay: i * 90, easing: 'ease-out', fill: 'backwards' }]
+      : [p, draw(1, 0), { duration: 420, delay: 60 + (i - 3) * 90, easing: 'cubic-bezier(.3,.7,.3,1)', fill: 'backwards' }]),
+  };
+  // 回したり縮めたりする中心(viewBox の座標)
+  const ORIGINS = { palette: ['12px 12px'], bookmarks: ['12px 12.4px'], drafts: ['4px 20px', '0 0'],
+    toc: ['4.5px 6px', '4.5px 12px', '4.5px 18px'] };
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  function play(b) {
+    if (reduced.matches || b.dataset.playing) return;
+    const parts = [...b.querySelectorAll('path')];
+    const list = ANIMS[b.dataset.id](parts).map(([el, kf, opt]) => el.animate(kf, opt));
+    b.dataset.playing = '1';
+    Promise.all(list.map((a) => a.finished)).catch(() => {}).then(() => { delete b.dataset.playing; });
+  }
+  function iconOf(id, ds) {
+    const svg = M.icon(ds[0], { size: null, strokeWidth: 1.7 });
+    const first = svg.querySelector('path');
+    for (const d of ds.slice(1)) {
+      const p = first.cloneNode();
+      p.setAttribute('d', d);
+      svg.appendChild(p);
+    }
+    const origins = ORIGINS[id] || [];
+    svg.querySelectorAll('path').forEach((p, i) => {
+      p.style.transformBox = 'view-box';
+      p.style.transformOrigin = origins[i] || '12px 12px';
+    });
+    // 描き直す線(長さを 1 として、破線のずらしで描く)
+    if (id === 'toc') svg.querySelectorAll('path:nth-child(n+4)').forEach((p) => p.setAttribute('pathLength', '1'));
+    if (id === 'drafts') {
+      const line = svg.querySelector('path:nth-child(2)');
+      line.setAttribute('pathLength', '1');
+      line.style.opacity = '0';
+    }
+    svg.querySelectorAll('[pathLength]').forEach((p) => { p.style.strokeDasharray = '1'; });
+    return svg;
+  }
   const shown = Object.fromEntries(BUTTONS.map(([id]) => [id, true]));
 
   const style = document.createElement('style');
@@ -33,7 +114,7 @@ MuseHelper.feature('dock-buttons', () => {
     #${GROUP} .mhd-btn[aria-pressed="true"] .mhd-circle { background: rgba(128,128,128,.22); }
     #${GROUP} .mhd-btn[aria-pressed="true"] svg { color: #2a78d6; }
     html.dark #${GROUP} .mhd-btn[aria-pressed="true"] svg { color: #3987e5; }
-    #${GROUP} svg { width: 21px; height: 21px; display: block; }
+    #${GROUP} svg { width: 21px; height: 21px; display: block; overflow: visible; }
     .muse-helper-dock-tip { position: fixed; z-index: 2147483000; padding: 4px 8px; border-radius: 6px; pointer-events: none;
       font: 12px/1.4 ${M.FONT}; white-space: nowrap; }
   `;
@@ -76,7 +157,7 @@ MuseHelper.feature('dock-buttons', () => {
       b.setAttribute('aria-label', name);
       const circle = document.createElement('span');
       circle.className = 'mhd-circle';
-      circle.appendChild(M.icon(d, { size: null, strokeWidth: 1.7 }));
+      circle.appendChild(iconOf(id, d));
       b.appendChild(circle);
       b.addEventListener('click', () => {
         hideTip();
@@ -84,7 +165,7 @@ MuseHelper.feature('dock-buttons', () => {
         if (api && api.toggle) api.toggle();
         setTimeout(sync, 0);
       });
-      b.addEventListener('mouseenter', () => showTip(b, `${name}${keyText(sc)}`));
+      b.addEventListener('mouseenter', () => { showTip(b, `${name}${keyText(sc)}`); play(b); });
       b.addEventListener('mouseleave', hideTip);
       b.addEventListener('blur', hideTip);
       group.appendChild(b);
