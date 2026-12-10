@@ -50,6 +50,25 @@ muse.ai(Muse のデスクトップ Web 版)向けの Chrome 拡張機能(Manifes
   - `manifest.json` の `content_scripts` の `js` に足す。
   - README の機能の説明と、「機能ごとのオン/オフ(…)」の並びに足す。
   - `FEATURES` の名前(「Markdownとしてコピー」など)はほかの場所と揃えている用語なので、校正の案でも変えない。
+- 保存するキー(`muse…`)を足したら、`common.js` のバックアップの `VOLATILE`(使っているうちに変わるデータ)と `LABELS`(バックアップの画面に出す名前)にも入れるかを決める。入れないと、更新のあとに「更新前に戻す」かを聞かれたり、「そのほかの設定」にまとめられたりする。
+- Muse のダイアログを動かせる・たためるようにするときは、`titlebar.js` の `M.titleBar` と `M.freeDialog` を使う(例: `muse-dialogs.js`)。ダイアログの中で開く一覧(選択肢など)がダイアログの裏に隠れないよう、`titlebar.js` の z-index の対象にも入っているかを確かめる。
 - 動作の確認は Claude in Chrome で muse.ai を開いて行う。デベロッパーモードがオンなので、ファイルを保存すると拡張機能と muse.ai のタブが数秒で自動で読み込み直される。
 - 確認のときは、メッセージの送信・設定の変更・ファイルの保存など、利用者のデータが変わる操作はしない(必要なら先に聞く)。
 - 入力欄に文字を入れて確かめる(スラッシュコマンドの一覧・プレビューなど)ときは、textarea の値を `HTMLTextAreaElement.prototype` の value の setter で入れ、React の props(`__reactProps$…`)の `onChange` を直接呼ぶ。input イベントを出さないので、下書きは保存されない。入れる前に入力欄が空であることを確かめ、終わったらページを読み込み直して空に戻す。開いたタブは閉じる。
+- Claude in Chrome の注意:
+  - `javascript_tool` の結果に `?`・`&`・`=` が入ると止められるので、返す文字列ではほかの文字(`~` など)に置き換える。
+  - `computer` の `wait` は10秒まで。
+  - `.group/msg` のようなクラスを JS の文字列のセレクターに書くときは、`/` をエスケープする(`'.group\\/msg'`)。
+
+## 「Muse の更新で壊れていないか確認して」と言われたら
+
+muse.ai を開き、次を確かめて、結果を表にして報告する(データが変わる操作はしない)。
+
+- 会話(`/`): 拡張機能が頼る要素(`[data-message-id]`・`[data-message-role]`・`.group/msg`・`.hatch-chat-groupable-bubble`・`button[aria-label="その他のオプション"]` など)があるか。時刻・ブックマークのボタン・ミニマップ・「その他」ボタンの位置・「その他」メニューの「Markdownとしてコピー」。
+- 左のアイコンの列の Muse Helper のボタン、会話の一覧の★の件数。
+- 入力欄: スラッシュコマンドの一覧・Markdown のプレビュー(上の入れ方で)。
+- Markdown の見た目: Muse の返信の Markdown が、今も `.prose` > `.ur-sm` の中に、`markdown-render.js` の先頭に写したのと同じクラス(`BUBBLE_CLS`・`PROSE_CLS`・`ROOT_CLS`・`.hatch-md-code`・`.ur-sm-table`・`.ur-sm-task` など)で描かれているか。自分のメッセージの Markdown 表示とプレビューが、Muse の返信と同じ見た目か(見出し・リスト・引用・コードブロック・表)。違っていたら、Markdown を含む返信を探して(なければ、利用者に聞いてからサンプルを頼むメッセージを送る)クラスを写し直す。
+- 検索(Ctrl+K)の日付、ライブラリのカードの日時、ファイルの一覧(`/library/files`)の日付と並べ替え、フィード(`/feed`)の時刻。
+- 設定画面(Ctrl+,)の Muse Helper の項目と、Muse のダイアログ(設定・キーボードショートカットなど)のタイトルバー。
+- 設定画面の「使用率を今すぐ取得」が成功するか(失敗するときは `usage-main.js` のアクションの探し方を疑う)。
+- コンソールに Muse Helper のエラーが出ていないか。
