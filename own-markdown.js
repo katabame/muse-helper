@@ -1,6 +1,7 @@
 // 自分のメッセージを Markdown として表示する(isolated world)。
 // - Muse は自分のメッセージを、送った文章のまま(書式なし・改行はそのまま)の <p> で出す。その文章を Markdown として読み、
-//   見出し・箇条書き・番号付きリスト・引用・コード・表・太字・斜体・打ち消し線・リンクを付けた要素(.muse-helper-md)を <p> の後ろに足し、
+//   見出し・箇条書き・番号付きリスト・引用・コード・表・太字・斜体・打ち消し線・リンクを付けた要素(.muse-helper-md。Muse の返信と
+//   同じ形・クラスで組み、Muse の CSS で描かせる)を <p> の後ろに足し、
 //   元の <p> は隠す(Muse の要素の文字は書き換えない。隠した <p> には aria-hidden を付け、検索などは表示している方を読む)
 // - 書式が1つもない文章(URL だけのものを含む)は、何もしない(Muse の表示のまま)
 // - 描き方(Markdown を要素にする部分と見た目)は markdown-render.js(入力欄のプレビューと共通)
@@ -9,7 +10,6 @@ MuseHelper.feature('own-markdown', () => {
   'use strict';
   const M = MuseHelper;
   const KEY = M.OWN_MARKDOWN_KEY;
-  const BOX = M.markdown.BOX;
   const OWN_BOX = 'muse-helper-md-own'; // 入力欄のプレビュー(composer-markdown.js)の .muse-helper-md と分ける
   const SRC = 'data-mh-md-src'; // 隠した元の <p> の目印
   let enabled = true;
@@ -54,10 +54,8 @@ MuseHelper.feature('own-markdown', () => {
         let frag = null;
         try { frag = render(src); } catch (e) { frag = null; }
         if (!frag) continue; // 書式がない: Muse の表示のまま
-        const box = document.createElement('div');
-        box.className = `${BOX} ${OWN_BOX}`;
-        box.setAttribute('dir', 'auto');
-        box.append(frag);
+        const box = M.markdown.container(frag, { own: true }); // Muse の返信と同じ形・クラス(markdown-render.js)
+        box.classList.add(OWN_BOX);
         box.__mhSrcP = p;
         p.__mhMd = box;
         p.setAttribute(SRC, '');

@@ -43,10 +43,7 @@ MuseHelper.feature('composer-markdown', () => {
     const label = document.createElement('div');
     label.className = 'muse-helper-md-preview-label';
     label.textContent = 'プレビュー';
-    const box = document.createElement('div');
-    box.className = M.markdown.BOX;
-    box.setAttribute('dir', 'auto');
-    preview.append(label, box);
+    preview.append(label, document.createElement('div')); // 2つ目に、描いた Markdown(M.markdown.container)を入れる
   }
   function hidePreview() {
     if (preview) preview.style.display = 'none';
@@ -60,10 +57,8 @@ MuseHelper.feature('composer-markdown', () => {
       previewSrc = src;
       let frag = null;
       try { frag = M.markdown.render(src); } catch (e) { frag = null; }
-      const box = preview.lastElementChild;
-      box.replaceChildren();
-      if (!frag) return hidePreview();
-      box.append(frag);
+      if (!frag) { preview.lastElementChild.replaceChildren(); return hidePreview(); }
+      preview.lastElementChild.replaceWith(M.markdown.container(frag)); // Muse の返信と同じ形・クラス(markdown-render.js)
     } else if (!preview.lastElementChild.childNodes.length) return hidePreview();
     // カードの幅に合わせ、文字数カウンター(counter.js。カードの右上の外側)が出ていれば、その上に置く
     const ar = anchor.getBoundingClientRect(), cr = card.getBoundingClientRect();
