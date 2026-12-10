@@ -2,6 +2,8 @@
 // - 見出し(名前・タイプ・最終変更日・サイズ)を押すと、昇順 → 降順 → 元の順(Muse の並び)の順に切り替える。
 //   最終変更日とサイズは、最初に押したときは新しい順・大きい順(降順)にする
 // - フォルダーは、いつもファイルより上に置く(フォルダーには最終変更日とサイズが表示されないので、その2つで並べるときは名前の順)
+// - 更新日時が 1980年1月1日 のもの(zip などで日時が記録されていないときの値)は、日時が分からないものとして扱う
+//   (並べるときは後ろへ。表示は「不明」)
 // - 開いたフォルダーの中も、同じ順に並べる
 // - 行は動かさず(React が管理しているため)、CSS の order で表示の順だけを変える。
 //   並べ替えに使う値(更新日時・バイト数)は、files-main.js(MAIN world)が行に data-mh-* 属性で付ける
@@ -44,6 +46,8 @@ MuseHelper.feature('files-sort', () => {
 
   const collator = new Intl.Collator('ja', { numeric: true, sensitivity: 'base' });
   const num = (v) => (v === '' || v == null ? NaN : Number(v));
+  const NO_DATE = Date.UTC(1980, 0, 2); // これより前の更新日時は、記録されていないものとみなす
+  const mtimeOf = (b) => { const t = num(b && b.dataset.mhMtime); return t < NO_DATE ? NaN : t; };
 
   // 行の並べ替えに使う値
   function info(row) {
@@ -54,7 +58,7 @@ MuseHelper.feature('files-sort', () => {
       dir: b && b.dataset.mhKind === 'dir',
       name: (b && b.dataset.mhName) || (cells[0] ? cells[0].textContent.trim() : ''),
       type: cells[1] ? cells[1].dataset.mhText || cells[1].textContent.trim() : '', // 日本語にした表示で並べる
-      mtime: num(b && b.dataset.mhMtime),
+      mtime: mtimeOf(b),
       size: num(b && b.dataset.mhSize),
     };
   }
@@ -89,8 +93,19 @@ MuseHelper.feature('files-sort', () => {
       if (cells.length < 4) continue;
       const type = TYPES[cells[1].textContent.trim()];
       if (type) showText(cells[1], type);
-      const t = num(b.dataset.mhMtime);
-      if (Number.isNaN(t) || !cells[2].textContent.trim()) continue; // フォルダーには日付が出ない
+      // フォルダーの欄は日付ではない(開いたときに「アイテム30件」のような中の件数が出る)ので触らない。
+      // 前に日付を出していたら(フォルダーかどうかが後から分かったときなど)、元の表示に戻す
+      if (b.dataset.mhKind !== 'file' || !cells[2].textContent.trim()) {
+        if (cells[2].hasAttribute('data-mh-text')) { delete cells[2].dataset.mhText; cells[2].removeAttribute('title'); }
+        continue;
+      }
+      if (!b.dataset.mhMtime) continue;
+      const t = mtimeOf(b);
+      if (Number.isNaN(t)) { // 更新日時が記録されていない
+        showText(cells[2], '不明');
+        if (cells[2].title !== '更新日時が記録されていません') cells[2].title = '更新日時が記録されていません';
+        continue;
+      }
       showText(cells[2], dateLabel(t, now));
       const full = fullDate(t, M.fmt12()); // マウスを乗せたときの日時は、Muse Helper の時刻の表記(12 / 24時間)で
       if (cells[2].title !== full) cells[2].title = full;
