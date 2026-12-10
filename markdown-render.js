@@ -47,7 +47,12 @@
     .${OWN} .prose, .${OWN} .prose :is(h1, h2, h3, h4, h5, h6, strong, em, del, th, td, li, blockquote, a) { color: inherit !important; }
     .${OWN} .prose blockquote { opacity: .8; border-color: currentColor; }
     .${OWN} .prose a { text-decoration: underline !important; text-underline-offset: 2px; }
-    .${OWN} .prose ul > li::marker, .${OWN} .prose ol > li::marker, .${OWN} .prose ul > li::before { color: inherit; }`;
+    .${OWN} .prose ul > li::marker, .${OWN} .prose ol > li::marker, .${OWN} .prose ul > li::before { color: inherit; }
+    /* コードは Muse の地の色(黒・白)だと吹き出しのアクセントの色に合わないので、吹き出しの色を暗くした半透明にする */
+    .${OWN} .prose code { background-color: rgba(0,0,0,.2) !important; color: inherit !important; }
+    .${OWN} .prose .hatch-md-code { background-color: rgba(0,0,0,.2) !important; }
+    .${OWN} .prose .hatch-md-code pre, .${OWN} .prose .hatch-md-code code { background-color: transparent !important; color: inherit !important; }
+    .${OWN} .prose .hatch-md-code-header { color: inherit !important; opacity: .7; }`;
   document.documentElement.appendChild(style);
 
   // ---------- Markdown を要素にする ----------
@@ -105,9 +110,11 @@
     return hc('span', 'contents', b);
   }
 
-  // Muse の返信のコードブロックと同じ形(見出しに言語とコピーのボタン。色分けはしない)
+  // Muse の返信のコードブロックと同じ形(見出しに言語とコピーのボタン。色分けは code-highlight.js。対応していない言語はそのまま)
   function codeBlock(text, lang) {
-    const code = h('code', text);
+    let colored = null;
+    try { colored = M.highlightCode ? M.highlightCode(text, lang) : null; } catch (e) { colored = null; }
+    const code = h('code', colored || text);
     const body = hc('div', 'ur-sm-code', h('div', h('div', hc('pre', 'chl', code))));
     body.setAttribute('dir', 'ltr');
     if (lang) body.dataset.lang = lang;
@@ -340,7 +347,32 @@
   }
 
   // Muse の返信と同じ入れ物(吹き出しの調整のクラス > .prose > .ur-sm)に入れる
+  // 自分のメッセージの吹き出しは明るい表示でもアクセントの色(紫など)なので、コードの色は明るい表示でも暗い表示用(.dark .chl-d*)を使う。
+  // 色は Muse の CSS から写す(見つからなければ、次のコードブロックのときにもう一度探す)。地の文字(chl-l1)は吹き出しの文字の色にする
+  let ownCodeStyle = null;
+  function ownCodeColors() {
+    if (ownCodeStyle) return;
+    const rules = [];
+    for (const ss of document.styleSheets) {
+      let list;
+      try { list = ss.cssRules; } catch (e) { continue; }
+      const walk = (l) => {
+        for (const r of l) {
+          const m = r.selectorText && /^\.dark \.chl-d(\d+)$/.exec(r.selectorText.trim());
+          if (m && r.style.color) rules.push(`.${OWN} .chl-d${m[1]} { color: ${r.style.color} !important; }`);
+          else if (r.cssRules && !r.selectorText) walk(r.cssRules);
+        }
+      };
+      walk(list);
+    }
+    if (!rules.length) return;
+    ownCodeStyle = document.createElement('style');
+    ownCodeStyle.textContent = `${rules.join('\n')}\n.${OWN} .chl-l1 { color: inherit !important; }`;
+    document.documentElement.appendChild(ownCodeStyle);
+  }
+
   function container(frag, { own = false } = {}) {
+    if (own && frag.querySelector && frag.querySelector('.chl-line')) ownCodeColors();
     const box = hc('div', `${BOX} ${BUBBLE_CLS}${own ? ` ${OWN}` : ''}`,
       hc('div', PROSE_CLS, hc('div', ROOT_CLS, frag)));
     box.setAttribute('dir', 'auto');
