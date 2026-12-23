@@ -332,7 +332,7 @@
     if (qc && opts) await refresh();
     else {
       await replay(true);
-      if (!lastFetchAt && !recipeOk()) return { ok: false, reason: lastError || '取得の方法が分かりません(設定画面の「一般」を一度開いてください)' };
+      if (!lastFetchAt && !recipeOk()) return { ok: false, reason: lastError || '取得方法が分かりません(設定画面の「一般」を一度開いてください)' };
     }
     return { ok: !lastError, lastError, lastFetchAt: lastFetchAt ? new Date(lastFetchAt).toLocaleTimeString() : null };
   };

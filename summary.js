@@ -465,7 +465,7 @@ MuseHelper.feature('summary', () => {
       const p = M.el('div');
       p.id = PROMPT_ID;
       p.lang = 'ja';
-      p.setAttribute('role', 'dialog');
+      p.setAttribute('role', 'region'); // 右下に出しておくだけのお知らせなので、ダイアログにしない(出ている間もショートカットなどを使えるように)
       p.setAttribute('aria-label', '先週のサマリー');
       p.appendChild(M.el('div', 'sp-title', '先週のサマリーを画像にしませんか?'));
       p.appendChild(M.el('div', 'sp-sub',

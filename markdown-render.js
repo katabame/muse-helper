@@ -190,12 +190,19 @@
   }
 
   const FENCE = /^ {0,3}(`{3,}|~{3,})\s*([^`\s]*)[^`]*$/;
+  const fenceEnd = (mark) => new RegExp(`^ {0,3}${mark[0]}{${mark.length},}\\s*$`); // コードブロックを閉じる行
   const HEADING = /^ {0,3}(#{1,6})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
   const HR = /^ {0,3}([-*_])(?:[ \t]*\1){2,}[ \t]*$/;
   const QUOTE = /^ {0,3}> ?/;
   const ITEM = /^([ \t]*)([-*+]|\d{1,9}[.)])[ \t]+(.*)$/;
   const TABLE_SEP = /^ *\|? *:?-+:? *(\| *:?-+:? *)+\|? *$|^ *\| *:?-+:? *\| *$/;
   const indentOf = (s) => s.replace(/\t/g, '    ').match(/^ */)[0].length;
+  // 行の頭の空白を、n 文字ぶんまで取る(タブは4文字と数える)
+  function dedent(s, n) {
+    let i = 0;
+    for (let w = 0; w < n && (s[i] === ' ' || s[i] === '\t'); i++) w += s[i] === '\t' ? 4 : 1;
+    return s.slice(i);
+  }
   const blank = (s) => !s.trim();
   const startsBlock = (s) => FENCE.test(s) || HEADING.test(s) || HR.test(s) || QUOTE.test(s) || ITEM.test(s);
 
@@ -214,7 +221,7 @@
       if (blank(line)) { i++; continue; }
       let m;
       if ((m = FENCE.exec(line))) { // コードブロック(閉じていなければ最後まで)
-        const close = new RegExp(`^ {0,3}${m[1][0] === '`' ? '`' : '~'}{${m[1].length},}\\s*$`);
+        const close = fenceEnd(m[1]);
         const body = [];
         for (i++; i < lines.length && !close.test(lines[i]); i++) body.push(lines[i]);
         i++;
@@ -298,11 +305,32 @@
 
   // 項目を字下げで入れ子にする。同じ深さで種類(記号 / 番号)が変わったら別のリストにする
   function list(lines, marked) {
-    const items = [];
+    const items = []; // { indent, ordered, num, parts: [{ text: [行] } か { code: [行], lang }] }
+    let fence = null; // 項目の中のコードブロックを読んでいる途中 { close, indent(中身の字下げ), code }
+    // 項目の中の1行を足す。at: 中身の字下げ
+    const add = (it, s, at) => {
+      const m = FENCE.exec(s);
+      if (m) {
+        const part = { code: [], lang: m[2] };
+        it.parts.push(part);
+        fence = { close: fenceEnd(m[1]), indent: at, code: part.code };
+        return;
+      }
+      const last = it.parts[it.parts.length - 1];
+      if (last && last.text) last.text.push(s); else it.parts.push({ text: [s] });
+    };
     for (const s of lines) {
+      if (fence) { // コードブロックの中は、「- 」で始まる行も項目にしない
+        const t = dedent(s, fence.indent);
+        if (fence.close.test(t)) fence = null; else fence.code.push(t);
+        continue;
+      }
       const m = ITEM.exec(s);
-      if (m) items.push({ indent: indentOf(s), ordered: /\d/.test(m[2]), num: parseInt(m[2], 10), text: [m[3]] });
-      else if (items.length) items[items.length - 1].text.push(s.trim());
+      if (m) {
+        const it = { indent: indentOf(s), ordered: /\d/.test(m[2]), num: parseInt(m[2], 10), parts: [] };
+        items.push(it);
+        add(it, m[3], it.indent + s.trimStart().length - m[3].length);
+      } else if (items.length) add(items[items.length - 1], s.trim(), indentOf(s));
     }
     const root = document.createDocumentFragment();
     const stack = []; // 深さごとの { indent, el(ul/ol), ordered, li(最後の項目) }
@@ -321,19 +349,22 @@
       else if (top.ordered !== it.ordered) stack[stack.length - 1] = open(it, (l) => top.el.after(l));
       const cur = stack[stack.length - 1];
       const li = hc('li', LI_CLS);
-      let text = it.text.join('\n').replace(/\n+$/, '');
-      const task = /^\[([ xX])\][ \t]+/.exec(text);
-      if (task) { // Muse と同じく、押せないチェックボックス
-        li.className = `ur-sm-task ${LI_CLS}`;
-        const box = h('input');
-        box.type = 'checkbox';
-        box.disabled = true;
-        box.readOnly = true;
-        box.checked = task[1] !== ' ';
-        li.append(box, ' ');
-        text = text.slice(task[0].length);
-      }
-      li.append(breaks(inline(text, marked)));
+      it.parts.forEach((part, k) => {
+        if (part.code) { li.append(codeBlock(part.code.join('\n'), part.lang)); return; }
+        let text = part.text.join('\n').replace(/\n+$/, '');
+        const task = k ? null : /^\[([ xX])\][ \t]+/.exec(text);
+        if (task) { // Muse と同じく、押せないチェックボックス
+          li.className = `ur-sm-task ${LI_CLS}`;
+          const box = h('input');
+          box.type = 'checkbox';
+          box.disabled = true;
+          box.readOnly = true;
+          box.checked = task[1] !== ' ';
+          li.append(box, ' ');
+          text = text.slice(task[0].length);
+        }
+        li.append(breaks(inline(k ? text.replace(/^\n+/, '') : text, marked)));
+      });
       cur.el.append(li);
       cur.li = li;
     }
@@ -478,7 +509,7 @@
         return;
       }
       if ((m = FENCE.exec(line))) {
-        fence = new RegExp(`^ {0,3}${m[1][0] === '`' ? '`' : '~'}{${m[1].length},}\\s*$`);
+        fence = fenceEnd(m[1]);
         out.append(span('mh-hl-mark', line));
         return;
       }

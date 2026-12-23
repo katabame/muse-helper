@@ -56,7 +56,7 @@ MuseHelper.feature('toc', () => {
     q.addEventListener('input', () => { query = q.value; render(); });
     tools.appendChild(q);
     p.append(head, tools, el('div', 'toc-body'),
-      el('div', 'toc-note', '読み込まれているメッセージだけを表示します。古い質問は、会話を上へスクロールすると増えます。'));
+      el('div', 'toc-note', '読み込まれているメッセージだけを表示します。古い質問は、会話を上へスクロールすると読み込まれます。'));
     document.body.appendChild(p);
     M.avoidBadge(p);
     render();
@@ -70,9 +70,7 @@ MuseHelper.feature('toc', () => {
 
   // 自分のメッセージ [{ el, id, at, text }]
   function questions() {
-    // 本文の頭の、読み上げ用の「ユーザーメッセージ:」は外す(ブックマークと同じ)
-    return M.messages().filter((m) => m.user)
-      .map((m) => ({ ...m, text: M.messageText(m.el).replace(/^(自分|相手|ユーザー|アシスタント)(メッセージ)?[:：]\s*/, '') }));
+    return M.messages().filter((m) => m.user).map((m) => ({ ...m, text: M.messageText(m.el) }));
   }
 
   // 今読んでいるところの質問: 画面の上から4割より上で始まる、最後の自分のメッセージ
@@ -98,6 +96,7 @@ MuseHelper.feature('toc', () => {
     lastKey = key;
     p.querySelector('.toc-title').textContent = `自分の質問(${list.length}件)`;
     const body = p.querySelector('.toc-body');
+    const here = body.contains(document.activeElement) ? document.activeElement.dataset.id : null; // キーボードで選んでいた項目
     body.textContent = '';
     if (!list.length) {
       body.appendChild(el('div', 'toc-empty', M.isThreadPath(location.pathname) || location.pathname === '/'
@@ -124,6 +123,8 @@ MuseHelper.feature('toc', () => {
       shown++;
     });
     if (!shown) body.appendChild(el('div', 'toc-empty', '一致する質問はありません。'));
+    const again = here && [...body.querySelectorAll('.toc-item')].find((b) => b.dataset.id === here);
+    if (again) again.focus({ preventScroll: true });
     mark(p, list);
   }
   function mark(p, list) {

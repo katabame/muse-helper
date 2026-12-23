@@ -35,28 +35,6 @@ MuseHelper.feature('minimap', () => {
     [${HIDE_SB}]::-webkit-scrollbar { display: none !important; }`;
   document.documentElement.appendChild(style);
 
-  // Markdown の記号を外して、1行の文にする(Muse が記号のまま表示しているメッセージの説明用)。
-  // Muse の部品を埋め込む印 [[hatch_widget:…]]・見出し・引用・区切り線・コードの囲みの記号は消し、箇条書きは「・」、**太字** などは中の文字、[文字](URL) は文字にする
-  function plain(text) {
-    return text
-      .replace(/\[\[hatch_[\w-]+:[^\]]*\]\]/g, '') // Muse の部品(スペースのカードなど)を埋め込む印
-      .replace(/^[ \t]*(```|~~~).*$/gm, '')
-      .replace(/^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$/gm, '') // 表の区切りの行
-      .replace(/^[ \t]{0,3}([-*_])([ \t]*\1){2,}[ \t]*$/gm, '')
-      .replace(/^[ \t]{0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/gm, '$1')
-      .replace(/^[ \t]*(>[ \t]?)+/gm, '')
-      .replace(/^[ \t]*[-*+][ \t]+(\[[ xX]\][ \t]+)?/gm, '・')
-      .replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))+\)/g, '$1')
-      .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')
-      .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1')
-      .replace(/(^|[^\w*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![\w*])/g, '$1$2')
-      .replace(/(^|[^\w])_(?=[^\s_])([^_\n]*?[^\s_])_(?![\w])/g, '$1$2')
-      .replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (m, f, c) => c.trim())
-      .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (m, c) => c.split('|').map((x) => x.trim()).join(' / '))
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
   // メッセージの列(スクロールする要素)
   function findScroller() {
     const m = document.querySelector('[data-message-id]');
@@ -182,8 +160,7 @@ MuseHelper.feature('minimap', () => {
             const it = M.messages().find((x) => x.id === n.dataset.id);
             const who = it && it.user ? '自分' : M.otherName();
             const at = it && it.at ? ` ・ ${M.when(it.at, M.fmt12(), true)}` : '';
-            // 読み上げ用の「ユーザーメッセージ: 」などは除く
-            const text = plain(M.messageText(msg, true)).replace(/^\S{0,20}メッセージ[:：]\s*/, '');
+            const text = M.plainText(M.messageText(msg, true), true); // Muse が記号のまま表示しているメッセージもある
             n.title = `${marked.has(n.dataset.id) ? '★ ' : ''}${who}${at}\n${text.length > 60 ? text.slice(0, 60) + '…' : text}`;
           });
           bar.insertBefore(n, view);

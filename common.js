@@ -43,13 +43,6 @@ globalThis.MuseHelper = (() => {
   const RECENT_WINDOW = DAY; // 直近ペースは過去24時間の記録から
   const RECENT_MIN = 2 * HOUR; // 直近ペースには2時間以上離れた記録が必要
 
-  /**
-   * 使用ペースの予測。state = { used, reset, at }, history = [{ used, at }, ...]
-   * 戻り値:
-   *   null(リセット日不明) / { resetPassed: true, ... } /
-   *   { weekStart, resetAt, at, used, elapsed, target, diff, avg, recent }
-   *   avg / recent は project() の結果に情報を足したもの、または { insufficient: '理由' }
-   */
   // ---------- トークン数(1週間のトークン数から計算する) ----------
   // Muse は使用率(%)しか出さないので、プランの1週間のトークン数を掛けて数にする。
   // パワー 5億・マキシマム 30億は Muse の設定画面の「アップグレード」に書かれている値(official)。
@@ -76,6 +69,13 @@ globalThis.MuseHelper = (() => {
     return Math.round(n).toLocaleString();
   }
 
+  /**
+   * 使用ペースの予測。state = { used, reset, at }, history = [{ used, at }, ...]
+   * 戻り値:
+   *   null(リセット日不明) / { resetPassed: true, ... } /
+   *   { weekStart, resetAt, at, used, elapsed, target, diff, avg, recent }
+   *   avg / recent は project() の結果に情報を足したもの、または { insufficient: '理由' }
+   */
   function forecast(state, history, now) {
     if (!state || !(state.resetAt || state.reset) || !Number.isFinite(state.used)) return null;
     now = now || Date.now();
@@ -183,10 +183,10 @@ globalThis.MuseHelper = (() => {
   const ICON_CROSS = 'M6 6l12 12M18 6L6 18';
 
   // ---------- チャットの入力欄(counter.js / drafts.js / sendkey.js / guard.js で共有) ----------
-  // aria-label が「メッセージ」の textarea(なければダイアログ外の表示中の textarea)
+  // aria-label が「メッセージ」の textarea(なければ、ダイアログと Muse Helper のパネルの外の、表示中の textarea)
   function composerInput() {
     const list = [...document.querySelectorAll('textarea')].filter(
-      (t) => !t.closest('[role="dialog"]') && t.getClientRects().length,
+      (t) => !t.closest('[role="dialog"], [id^="muse-helper-"]') && t.getClientRects().length,
     );
     return list.find((t) => ['メッセージ', 'Message'].includes(t.getAttribute('aria-label'))) || list[0] || null;
   }
@@ -203,6 +203,24 @@ globalThis.MuseHelper = (() => {
     const positioned = (e) => ['relative', 'absolute', 'fixed', 'sticky'].includes(getComputedStyle(e).position);
     while (anchor && anchor !== document.body && !positioned(anchor)) anchor = anchor.parentElement;
     return { card, anchor: anchor && anchor !== document.body ? anchor : null };
+  }
+
+  // 入力欄に「/」を入れたときに Muse が出す、コマンドの候補の一覧か(入力欄の外側の要素の子で、最初の文字が「/」で始まるもの)
+  function isSlashMenu(c) {
+    if (c.id.startsWith('muse-helper')) return false;
+    const first = c.querySelector('span');
+    return !!first && first.textContent.trim().startsWith('/');
+  }
+  // 入力欄 t で、コマンドの候補を選んでいるところか(このときの Enter は送信ではなく候補の決定なので、Muse に任せる)。
+  // 一覧は消えるときの動きの間も残っているので、入力中の文字に合う候補があるかも確かめる
+  const SLASH_ALIAS = { '/history': '/latest' }; // 別名で入れても、候補には元の名前だけが出るもの
+  function pickingCommand(t) {
+    const v = t.value.trim().toLowerCase();
+    const { anchor } = v.startsWith('/') ? composerLayout(t) : {};
+    const menu = anchor && [...anchor.children].find(isSlashMenu);
+    if (!menu) return false;
+    const names = [...menu.querySelectorAll('span')].map((s) => s.textContent.trim().toLowerCase());
+    return names.some((n) => n.startsWith(v)) || Object.keys(SLASH_ALIAS).some((a) => a.startsWith(v) && names.includes(SLASH_ALIAS[a]));
   }
 
   // 入力欄のカードの中の、押せる送信ボタン(aria-label に「送信」「Send」を含むもの)
@@ -248,16 +266,61 @@ globalThis.MuseHelper = (() => {
       return { el, id: el.getAttribute('data-message-id'), user: isUserMessage(el), at: Number.isFinite(t) ? t : null };
     });
   }
-  // メッセージの本文(Muse のボタンの文字や Muse Helper の表示は除く。段落の間は空白1つ)。
-  // lines: true なら、段落の間と本文の中の改行を改行のまま返す(空白の連続だけまとめる)
+  // 画面から上下に 1000px より離れたメッセージの中身を、Muse は描かない。測っておいた高さの空の箱(BOX)と、読み上げや検索のための
+  // 見えない文字「ユーザーメッセージ: 本文」(FAR。本文は Markdown のまま)に置き換え、近づくと元に戻す。
+  // 画像やカードだけで文字のないメッセージでは、見えない文字は置かれず、箱だけになる
+  const BOX = 'div > div:empty:only-child[style^="height"]'; // メッセージの要素のすぐ下から(`:scope > …`・`:has(> …)`)
+  const FAR = '[data-message-search-surrogate]';
+  const isBoxed = (el) => !!el.querySelector(`:scope > ${BOX}`);
+  // その文字の、本文が始まる位置(「ユーザーメッセージ: 」の長さ)。ふつうの文字(テキストノード)なら 0
+  const farStart = (s) => (/^[^:：]{1,40}[:：][ \u00a0]?/.exec(s) || [''])[0].length;
+  const bodyStart = (n) => (n.parentElement && n.parentElement.matches(FAR) && n === n.parentElement.firstChild ? farStart(n.data) : 0);
+  // 描かれていないメッセージの本文(Markdown のまま)。描かれているとき・文字のないメッセージなら null
+  function farText(el) {
+    const s = el.querySelector(FAR);
+    return s ? s.textContent.slice(farStart(s.textContent)) : null;
+  }
+  // メッセージの本文の文字(テキストノード)を順にたどる。Muse のボタンの文字・隠した要素・読み上げ用の見えない文字(「自分:」など)・
+  // Muse Helper の表示は除く。描かれていないメッセージでは FAR の文字を返す(本文は bodyStart から)。
+  // 見るのはメッセージの中だけ(ダイアログを開いている間は、Muse が会話のまわりに aria-hidden を付けることがあるため)
+  function messageWalker(el) {
+    return document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode: (n) => {
+        const skip = n.parentElement && n.parentElement.closest(`${OWN_IN_MESSAGE}, button, [aria-hidden="true"], .sr-only:not(${FAR})`);
+        return skip && skip !== el && el.contains(skip) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+      },
+    });
+  }
+  // Markdown の記号を外す。Muse の部品を埋め込む印 [[hatch_widget:…]]・見出し・引用・区切り線・コードの囲みの記号は消し、
+  // **太字** などは中の文字、[文字](URL) は文字にする。marks: true なら、箇条書きは「・」、表の区切りは「/」で残す(1行にまとめて見せるとき)
+  function plainText(md, marks = false) {
+    return md
+      .replace(/\[\[hatch_[\w-]+:[^\]]*\]\]/g, '') // Muse の部品(スペースのカードなど)を埋め込む印
+      .replace(/^[ \t]*(```|~~~).*$/gm, '')
+      .replace(/^[ \t]*\|?[ \t]*:?-{2,}:?[ \t]*(\|[ \t]*:?-{2,}:?[ \t]*)*\|?[ \t]*$/gm, '') // 表の区切りの行
+      .replace(/^[ \t]{0,3}([-*_])([ \t]*\1){2,}[ \t]*$/gm, '')
+      .replace(/^[ \t]{0,3}#{1,6}[ \t]+(.*?)[ \t]*#*[ \t]*$/gm, '$1')
+      .replace(/^[ \t]*(>[ \t]?)+/gm, '')
+      .replace(/^[ \t]*[-*+][ \t]+(\[[ xX]\][ \t]+)?/gm, marks ? '・' : '')
+      .replace(/!?\[([^\]]*)\]\((?:[^()\s]|\([^()\s]*\))+\)/g, '$1')
+      .replace(/(\*\*|__)(?=\S)([\s\S]*?\S)\1/g, '$2')
+      .replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1')
+      .replace(/(^|[^\w*])\*(?=[^\s*])([^*\n]*?[^\s*])\*(?![\w*])/g, '$1$2')
+      .replace(/(^|[^\w])_(?=[^\s_])([^_\n]*?[^\s_])_(?![\w])/g, '$1$2')
+      .replace(/(`+)([^`]|[^`][\s\S]*?[^`])\1(?!`)/g, (m, f, c) => c.trim())
+      .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (m, c) => c.split('|').map((x) => x.trim()).join(marks ? ' / ' : ' '))
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  // メッセージの本文(Muse のボタンの文字や Muse Helper の表示は除く。段落の間は空白1つ)。描かれていなければ、記号を外した元の文章。
+  // lines: true なら、段落の間と本文の中の改行を改行のまま返す(空白の連続だけまとめる。描かれていなければ Markdown のまま)
   const BLOCK = 'p, li, pre, blockquote, h1, h2, h3, h4, h5, h6, td, th, div';
   function messageText(el, lines = false) {
-    const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
-      acceptNode: (n) => (n.parentElement && n.parentElement.closest(`${OWN_IN_MESSAGE}, button, [aria-hidden="true"]`)
-        ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
-    });
-    let out = '', block = null;
-    for (let n = w.nextNode(); n; n = w.nextNode()) {
+    const far = farText(el);
+    if (far != null && !lines) return plainText(far);
+    const w = messageWalker(el);
+    let out = far || '', block = null;
+    for (let n = far == null && w.nextNode(); n; n = w.nextNode()) {
       const b = n.parentElement.closest(BLOCK);
       if (block && b !== block) out += lines ? '\n' : ' ';
       block = b;
@@ -289,20 +352,49 @@ globalThis.MuseHelper = (() => {
   // v0.9.5 までは時刻ごと覚えていた(「お部屋づくりWed」「メインチャット34分」)ので、表示するときは後ろの時刻を外す
   const THREAD_TIME = /\s*(\d+\s*(秒|分|時間|日|週間?|か月|ヶ月|年)|[月火水木金土日]曜日|\d{1,2}月\d{1,2}日|(Mon|Tue|Wed|Thu|Fri|Sat|Sun)|(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}|\d+\s*[smhdwy]|now|たった今|昨日)$/;
   const threadDisplayName = (name) => String(name || '').replace(THREAD_TIME, '').trim() || String(name || '');
-  // 会話の名前(タブのタイトル。サービス名だけなら空)
-  function chatTitle() {
-    const t = document.title.replace(/\s*[|\-–—]\s*Muse\s*$/i, '').trim();
-    return /^muse$/i.test(t) ? '' : t.slice(0, 80);
+  const MAIN_CHAT = 'メインチャット'; // トップ(/)の会話。サイドバーでもこの名前
+  // v1.2.5 までのブックマークは、保存したときのタブのタイトルを会話の名前にしていた。その中から使えるものだけ
+  // (「Muse」や、どの会話でも同じ「チャット — ロチェ」なら空)
+  function titleName(title) {
+    const t = String(title || '').replace(/\s*[|\-–—]\s*Muse\s*$/i, '').trim();
+    return /^(muse|(chat|チャット)(\s*[—–-].*)?)$/i.test(t) ? '' : t.slice(0, 80);
+  }
+  // 開いている会話の名前(分からなければ空)。タブのタイトルは、どの会話でも「チャット — ロチェ」なので使わない
+  function chatName() {
+    const path = location.pathname;
+    if (path === '/' || path === '') return MAIN_CHAT;
+    if (!isThreadPath(path)) return '';
+    // 上のバーの会話名のボタン(サイドバーを閉じているとき)か、サイドバーの開いている行から
+    const top = document.querySelector('[data-testid="hatch-chat-switcher-trigger"]');
+    // 読み上げ用の見えない文字(「チャットとサイドチャットを開く」)は除き、見えている名前の部分だけ
+    const label = top && [...top.querySelectorAll('span')].find((x) => !x.children.length && !x.closest('.sr-only') && x.textContent.trim());
+    const name = label ? label.textContent.replace(/\s+/g, ' ').trim() : '';
+    if (name && name !== 'チャット') return name;
+    return threadRowName(document.querySelector('[data-testid="hatch-thread-row"][aria-current="page"]'));
   }
   // メッセージまでスクロールして、少しの間枠で示す。
   // なめらかなスクロールは、Muse の会話の列(下から積む)では途中で止まったりずれたりするので、既定ではすぐに移動する
+  // 移動した先のまわりのメッセージの中身を Muse が描くと、高さが変わって位置がずれることがある(まだ高さを測っていないとき・
+  // ウィンドウの幅を変えたあとなど)。1秒のあいだ、利用者が操作しなければ合わせ直す
+  const TOUCH = ['wheel', 'touchstart', 'keydown', 'mousedown'];
+  let stopAlign = null;
   function scrollToMessage(el, block = 'start', behavior = 'auto') {
+    if (stopAlign) stopAlign();
     el.scrollIntoView({ block, behavior });
+    if (behavior === 'auto') {
+      const until = Date.now() + 1000;
+      const timer = setInterval(() => { if (Date.now() < until && el.isConnected) el.scrollIntoView({ block }); else stopAlign(); }, 100);
+      stopAlign = () => {
+        clearInterval(timer);
+        TOUCH.forEach((t) => window.removeEventListener(t, stopAlign, true));
+        stopAlign = null;
+      };
+      TOUCH.forEach((t) => window.addEventListener(t, stopAlign, { capture: true, passive: true }));
+    }
     el.classList.add('muse-helper-flash');
     clearTimeout(el.__museFlash);
     el.__museFlash = setTimeout(() => el.classList.remove('muse-helper-flash'), 1600);
   }
-  // 文字をクリップボードへ(使えなければ execCommand で)。コピーできたら true
   // 右上に出すパネル(ブックマーク・下書きの一覧)が使用率バッジと重なるときは、バッジの下にずらす(バッジは一番上に出るため)
   function avoidBadge(panel) {
     const b = document.getElementById('muse-usage-badge');
@@ -313,6 +405,7 @@ globalThis.MuseHelper = (() => {
     panel.style.top = `${top}px`;
     panel.style.maxHeight = `min(70vh, 640px, calc(100vh - ${top + 16}px))`;
   }
+  // 文字をクリップボードへ(使えなければ execCommand で)。コピーできたら true
   async function copyText(text) {
     try { await navigator.clipboard.writeText(text); return true; } catch (e) {}
     const ta = document.createElement('textarea');
@@ -424,6 +517,9 @@ globalThis.MuseHelper = (() => {
     const st = document.createElement('style');
     st.textContent = `
       [data-message-id] { scroll-margin-top: 72px; scroll-margin-bottom: 24px; }
+      /* 描かれていないメッセージの箱は、時刻のラベルも入れて測った高さなので、ラベルも出すと二重になる(timestamps.js の onBoxed)。
+         折りたたんだ高さに切った箱(layout.js の "box")には、ラベルの分が入っていないので出す */
+      [data-message-id]:not([data-muse-collapse="box"]):has(> ${BOX}) > .muse-ts-label[data-in-box] { display: none !important; }
       [data-mh-text] { font-size: 0 !important; line-height: 0 !important; }
       [data-mh-text]::after { content: attr(data-mh-text); display: inline-block; white-space: nowrap; font-size: var(--mh-fs, 12px); line-height: var(--mh-lh, normal); }
       .muse-helper-flash { outline: 2px solid #2a78d6 !important; outline-offset: 4px; border-radius: 12px; }
@@ -540,6 +636,17 @@ globalThis.MuseHelper = (() => {
     }
   }
 
+  // 画面の変化(MutationObserver)のたびに呼ぶと、変化が quiet ミリ秒止まったところで fn を1回動かす関数を作る。
+  // 返信が書き込まれている間のように変化が続くときも、max ミリ秒ごとには動かす
+  function settled(fn, quiet, max = 1000) {
+    let timer = 0, since = 0;
+    return () => {
+      const now = Date.now();
+      if (timer) clearTimeout(timer); else since = now;
+      timer = setTimeout(() => { timer = 0; fn(); }, Math.max(0, Math.min(quiet, since + max - now)));
+    };
+  }
+
   // 日付のキー「2026-11-24」(端末の時刻で)
   const dayKey = (t) => {
     const d = new Date(t);
@@ -621,7 +728,7 @@ globalThis.MuseHelper = (() => {
     ['files-sort', 'ファイルの一覧', 'ライブラリのファイルの一覧の見出しを押して並べ替えます。最終変更日とタイプを日本語で表示します'],
     ['slash-commands', 'スラッシュコマンドの説明', '入力欄に「/」を入れたときに出るコマンドの一覧にある説明を日本語で表示します'],
     ['search-dates', 'Muse の検索の日付', 'Muse の検索(Ctrl+K)の結果の「Nov 25」のような日付を日本語で表示します'],
-    ['ja-labels', 'そのほかの英語の表示', '「/status」の結果の表・設定の「Passwords」・フィードの時刻の日時を日本語で表示します'],
+    ['ja-labels', 'そのほかの英語の表示', '「/status」の結果の表・設定の「Passwords」・フィードの日時を日本語で表示します'],
     ['quote', '引用して返信', 'メッセージの一部を選ぶと「引用」ボタンを出し、押すと入力欄に引用の形で入れます'],
     ['toc', '自分の質問の目次', '開いている会話の、自分が送ったメッセージの冒頭を並べたパネル(Alt+O)'],
     ['more-bottom', '「その他」ボタンの位置', 'メッセージの「その他」ボタンを、吹き出しの下の端にそろえる'],
@@ -737,7 +844,6 @@ globalThis.MuseHelper = (() => {
     API_LATEST: `https://api.github.com/repos/${REPO}/releases/latest`,
     API_REPO: `https://api.github.com/repos/${REPO}`,
     API_RELEASES: `https://api.github.com/repos/${REPO}/releases?per_page=30`,
-    RELEASES_URL: `https://github.com/${REPO}/releases/latest`,
     // その版の zip(Releases の「Source code (zip)」と同じもの)。変更点は更新後に whatsnew.js が表示するので、リリースページを経由しない
     // 自動更新(updater.html)が取りに行く zip(codeload は CORS がないので、拡張機能のページから host_permissions で読む)
     codeloadUrl: (ref) => `https://codeload.github.com/${REPO}/zip/${isCommit(ref) ? ref : `refs/tags/${encodeURIComponent(ref)}`}`,
@@ -805,7 +911,6 @@ globalThis.MuseHelper = (() => {
     extensionRunning,
 
     // tag が current より新しいか
-
     isNewer(tag, current) {
       const a = parse(tag), b = parse(current);
       for (let i = 0; i < Math.max(a.length, b.length); i++) {
@@ -817,10 +922,10 @@ globalThis.MuseHelper = (() => {
 
     HOUR, DAY, WEEK,
     resetDate, forecast, severity, when, projText,
-    composerInput, chatInput, composerLayout, charCount,
-    PENDING_DRAFT, messages, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, mdStamp, mdMessage, mdDocument, saveMarkdown, toast, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
+    composerInput, chatInput, composerLayout, isSlashMenu, pickingCommand, charCount,
+    PENDING_DRAFT, BOX, FAR, isBoxed, bodyStart, farText, plainText, isUserMessage, messages, messageWalker, messageText, scrollToMessage, copyText, avoidBadge, requestMarkdown, mdStamp, mdMessage, mdDocument, saveMarkdown, toast, duration, ALT, SHORTCUTS, SHORTCUT_NEEDS, keyLabel, shortcutCodes, insertText, dayKey, OWN_IN_MESSAGE,
     shortDate, fullDate, showText, weeklyTokens, tokenText, chime, addWeekSample,
-    FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, chatTitle, threadRowName, threadDisplayName, isThreadPath, everyTick,
+    FONT, OWN, isOwn, el, icon, ICON_CROSS, sendButton, send, findMessage, scrollerOf, MAIN_CHAT, titleName, chatName, threadRowName, threadDisplayName, isThreadPath, everyTick, settled,
     SEVERITY_COLOR: ['#16a34a', '#d97706', '#dc2626'], // 設定画面(明暗どちらでも読める濃さ)
     fmt12: () => document.documentElement.getAttribute('data-muse-ts-format') === '12',
     signed(n, digits = 0) {
@@ -835,14 +940,6 @@ globalThis.MuseHelper = (() => {
       if (m < 60) return `あと${m}分`;
       const h = Math.floor(m / 60);
       return h < 24 ? `あと${h}時間` : `あと${Math.floor(h / 24)}日`;
-    },
-
-    // 大きな数を「1.2億」「3,500万」のように
-    bigNum(n) {
-      if (!Number.isFinite(n)) return '';
-      if (n >= 1e8) return `${+(n / 1e8).toFixed(1)}億`;
-      if (n >= 1e4) return `${Math.round(n / 1e4).toLocaleString()}万`;
-      return n.toLocaleString();
     },
 
     ASSISTANT_KEY,

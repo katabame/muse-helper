@@ -3,6 +3,8 @@
 // - 文字の大きさ: メッセージ要素を zoom で拡大・縮小する
 // - 長いメッセージの折りたたみ: 本文の高さが一定を超えるメッセージを途中まで表示し、
 //   時刻ラベルの横のボタンで開閉する。Muse の要素には属性(data-muse-collapse)だけを付け、見た目は CSS で変える
+// - Muse は画面から離れたメッセージの中身を、測っておいた高さの空の箱に替える(M.BOX)。文字の大きさと折りたたみは、箱の高さが
+//   描かれているときと同じになるように調整する(違うと、近づくたびに会話の高さが変わり、移動した先の位置がずれる)
 // - 右上の「招待」ボタン(招待コードが使われたときの青い丸も)と、左下の「Museアプリをダウンロード」ボタンを隠す(既定は表示)
 // - 会話の途中に Muse が出す時刻の区切り(「19:59」「11月25日 16:38」)と、メッセージのメニュー(「…」・右クリック)の上部の日時
 //   (「今日20:37」)を、設定の時刻の表記(12時間表記なら「4:38 pm」)に合わせる
@@ -31,9 +33,11 @@ MuseHelper.feature('layout', () => {
   fixed.textContent = `
     /* メッセージ要素は縦並びの flex。overflow: hidden を付けると本文が縮められて高さ 0 になり、
        時刻ラベル(flex: 0 0 100%)がその分を埋めてしまうので、本文は縮めず、ラベルは中身の高さにする */
-    [data-muse-collapse="1"] > .muse-ts-label { flex-basis: auto !important; }
-    [data-muse-collapse="1"] > :not(.muse-ts-label) { max-height: ${LIMIT}px; overflow: hidden; flex-shrink: 0;
+    [data-muse-collapse] > .muse-ts-label { flex-basis: auto !important; }
+    [data-muse-collapse] > :not(.muse-ts-label) { max-height: ${LIMIT}px; overflow: hidden; flex-shrink: 0;
       -webkit-mask-image: linear-gradient(#000 calc(100% - 64px), transparent); mask-image: linear-gradient(#000 calc(100% - 64px), transparent); }
+    /* 空の箱: 折りたたんだ高さで測ってあれば("1")そのまま。折りたたむ前の高さなら("box")、折りたたんだ高さに切る(applyStyle) */
+    [data-muse-collapse="1"]:has(> ${M.BOX}) > :not(.muse-ts-label) { max-height: none; }
     .${BTN} { all: unset; box-sizing: border-box; pointer-events: auto; cursor: pointer; display: inline-flex; align-items: center; gap: 2px;
       vertical-align: -2px; margin: 0 2px 0 6px; padding: 1px 4px; border-radius: 4px; color: inherit; }
     .${BTN}::after { content: attr(data-label); font-size: 11px; }
@@ -45,7 +49,13 @@ MuseHelper.feature('layout', () => {
   function applyStyle() {
     const rules = [];
     if (WIDTH[width]) rules.push(`[data-hatch-chat-column="true"] { max-width: ${WIDTH[width]} !important; }`);
-    if (scale !== 100) rules.push(`[data-message-id] { zoom: ${scale / 100}; }`);
+    if (scale !== 100) {
+      const box = `:has(> ${M.BOX}) > :not(${M.FAR}, .muse-ts-label)`;
+      rules.push(`[data-message-id] { zoom: ${scale / 100}; }`);
+      // 空の箱の高さは、この倍率がかかったあとの画面上の大きさなので、もう一度かからないように打ち消す
+      rules.push(`[data-message-id]${box} { zoom: ${100 / scale}; }`);
+      rules.push(`[data-muse-collapse="box"]${box} { max-height: ${LIMIT * scale / 100}px; }`);
+    }
     // 誰かが招待コードを使うと、ボタンの横(ボタンの外)に青い丸(hatch-invite-activity-badge)が出るので、それも隠す
     if (hideInvite) rules.push('[data-testid="hatch-invite-friends-button"], [data-testid="hatch-invite-activity-badge"] { display: none !important; }');
     // 左のアイコンの列の項目(.hatch-dock-reveal-item)ごと隠す。列の下部(ダウンロードと「≡」の入れ物)には
@@ -60,16 +70,16 @@ MuseHelper.feature('layout', () => {
   // 大きさは CSS(.muse-collapse-btn svg)で決める
   const chevron = (up) => M.icon(up ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6', { size: null });
 
-  // 本文の高さ(時刻ラベルを除く子要素のうち一番高いもの)
+  // 本文の高さ(時刻ラベルと読み上げ用の見えない文字を除く子要素のうち一番高いもの)
   function contentHeight(el) {
     let h = 0;
-    for (const c of el.children) if (!c.classList.contains('muse-ts-label')) h = Math.max(h, c.scrollHeight);
+    for (const c of el.children) if (!c.classList.contains('muse-ts-label') && !c.matches(M.FAR)) h = Math.max(h, c.scrollHeight);
     return h;
   }
 
-  function setCollapsed(el, on) {
-    if (on) el.setAttribute('data-muse-collapse', '1');
-    else el.removeAttribute('data-muse-collapse');
+  function setCollapsed(el, v) {
+    if (!v) el.removeAttribute('data-muse-collapse');
+    else if (el.getAttribute('data-muse-collapse') !== v) el.setAttribute('data-muse-collapse', v);
   }
 
   // ---------- Muse の時刻の区切りの表記 ----------
@@ -185,7 +195,10 @@ MuseHelper.feature('layout', () => {
 
   function scan() {
     if (!M.alive()) return;
-    for (const m of M.messages()) {
+    const list = M.messages();
+    // 高さは先にまとめて読む(読むのと書き換えるのを交互にすると、そのたびに会話全体のレイアウトを計算し直すことになる)
+    const heights = collapse ? list.map((m) => contentHeight(m.el)) : [];
+    for (const [i, m] of list.entries()) {
       const label = m.el.querySelector(':scope > .muse-ts-label');
       let b = label && label.querySelector(':scope > .' + BTN);
       if (!collapse) {
@@ -194,14 +207,20 @@ MuseHelper.feature('layout', () => {
         continue;
       }
       const isOpen = expanded.has(m.id);
+      if (M.isBoxed(m.el)) {
+        // 空の箱: 折りたたんだ高さで測ってあれば、印だけを残す(近づいて中身が出たら、すぐに折りたたまれる)
+        const whole = heights[i] * 100 / scale > MIN;
+        setCollapsed(m.el, !isOpen && (whole ? 'box' : m.el.hasAttribute('data-muse-collapse') && '1'));
+        continue;
+      }
       // 折りたたみ中は本文の scrollHeight(はみ出しを含む高さ)で判断できる
-      const long = contentHeight(m.el) > MIN;
+      const long = heights[i] > MIN;
       if (!long) {
         setCollapsed(m.el, false);
         if (b) b.remove();
         continue;
       }
-      setCollapsed(m.el, !isOpen);
+      setCollapsed(m.el, !isOpen && '1');
       if (!label) continue;
       if (!b) {
         // 文字は CSS(data-label)で出す(timestamps.js はラベルの textContent で描き直しの要否を判断するため)

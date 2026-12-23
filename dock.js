@@ -3,12 +3,14 @@
 // - 押すと開き、開いているときにもう一度押すと閉じる(各機能の toggle)。開いているパネルのボタンには印を付ける
 // - 設定の「表示」→「左のアイコンの列のボタン」で、ボタンごとに表示 / 非表示を切り替えられる(museDock*。既定はすべて表示)。
 //   その機能を機能ごとのオン/オフで止めているときは出さない
-// - Muse のドックの列([data-testid="hatch-spaces-dock-rail"])の、スペースの前の区切り線の前に自分の要素を1つ入れる。
-//   Muse が列を描き直して外れたり位置がずれたりしたら、入れ直す
+// - Muse のドックの列([data-testid="hatch-spaces-dock-rail"])の、ライブラリとスペースの間に自分の要素を1つ入れる
+//   (ライブラリは、区切り線の上にあることも下にあることもある)。Muse が列を描き直して外れたり位置がずれたりしたら、入れ直す
 MuseHelper.feature('dock-buttons', () => {
   'use strict';
   const M = MuseHelper;
   const GROUP = 'muse-helper-dock';
+  const LIB = '[data-hatch-dock-rail-row^="system:library"]'; // 区切り線の上にあるときは system:library、下にあるときは system:library-below
+  const DIVIDER = '[data-testid="hatch-spaces-dock-divider"]';
   // [id, 名前, 表示の設定のキー, 開いているパネルの要素の ID, 入口の名前, ショートカットの id, アイコン(部品ごとの path)]
   // 部品は、マウスを乗せたときのアニメーション(下の ANIMS)で別々に動かすために分けている
   const BUTTONS = [
@@ -104,25 +106,28 @@ MuseHelper.feature('dock-buttons', () => {
     #${GROUP} { display: flex; flex-direction: column; align-items: stretch; }
     #${GROUP} .mhd-div { height: 16px; display: flex; align-items: center; justify-content: center; }
     #${GROUP} .mhd-div::before { content: ""; width: 28px; height: 1px; background: currentColor; opacity: .12; }
+    /* すぐ下が Muse の区切り線でないとき(スペースが続くとき)は、下にも区切り線を出す */
+    #${GROUP}:not(:has(+ ${DIVIDER}))::after { content: ""; flex: none; width: 28px; height: 1px; margin: 7px auto 8px; background: currentColor; opacity: .12; }
     #${GROUP} .mhd-btn { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: center;
-      width: 100%; min-height: 44px; padding-block: 5px; cursor: pointer; color: inherit; }
+      width: 100%; padding-block: var(--mhd-pad, 5px); cursor: pointer; color: inherit; }
     #${GROUP} .mhd-btn[hidden] { display: none; }
-    #${GROUP} .mhd-circle { width: 34px; height: 34px; display: flex; align-items: center; justify-content: center;
+    #${GROUP} .mhd-circle { width: var(--mhd-size, 34px); height: var(--mhd-size, 34px); display: flex; align-items: center; justify-content: center;
       border-radius: 999px; transition: background-color .15s; }
     #${GROUP} .mhd-btn:hover .mhd-circle, #${GROUP} .mhd-btn:focus-visible .mhd-circle { background: rgba(128,128,128,.16); }
     #${GROUP} .mhd-btn:focus-visible .mhd-circle { outline: 2px solid #2a78d6; outline-offset: 1px; }
     #${GROUP} .mhd-btn[aria-pressed="true"] .mhd-circle { background: rgba(128,128,128,.22); }
     #${GROUP} .mhd-btn[aria-pressed="true"] svg { color: #2a78d6; }
     html.dark #${GROUP} .mhd-btn[aria-pressed="true"] svg { color: #3987e5; }
-    #${GROUP} svg { width: 21px; height: 21px; display: block; overflow: visible; }
+    #${GROUP} svg { width: calc(var(--mhd-size, 34px) * 21 / 34); height: calc(var(--mhd-size, 34px) * 21 / 34); display: block; overflow: visible; }
     .muse-helper-dock-tip { position: fixed; z-index: 2147483000; padding: 4px 8px; border-radius: 6px; pointer-events: none;
       font: 12px/1.4 ${M.FONT}; white-space: nowrap; }
   `;
   document.documentElement.appendChild(style);
 
   // ボタンにマウスを乗せたときの説明(Muse のドックと同じく右側に)
-  let tip = null;
+  let tip = null, tipFor = null;
   function showTip(btn, text) {
+    tipFor = btn;
     if (!tip) {
       tip = document.createElement('div');
       tip.className = 'muse-helper-dock-tip muse-helper-toast';
@@ -134,7 +139,7 @@ MuseHelper.feature('dock-buttons', () => {
     tip.style.left = `${r.right + 6}px`;
     tip.style.top = `${r.top + r.height / 2 - tip.offsetHeight / 2}px`;
   }
-  const hideTip = () => { if (tip) tip.style.display = 'none'; };
+  const hideTip = () => { tipFor = null; if (tip) tip.style.display = 'none'; };
 
   const available = (entry) => !!M[entry];
   const keyText = (sc) => {
@@ -172,22 +177,37 @@ MuseHelper.feature('dock-buttons', () => {
     }
   }
 
-  // ドックの列の、スペースの前の区切り線の前(なければライブラリの行の後ろ)に置く
+  // ドックの列の、ライブラリの下・スペースの上に置く。区切り線がライブラリより下ならその手前、
+  // そうでなければ(区切り線がライブラリの上にある・ない)ライブラリのすぐ下
   function place() {
     const rail = document.querySelector('[data-testid="hatch-spaces-dock-rail"]');
     const any = BUTTONS.some(([id, , , , entry]) => shown[id] && available(entry));
     if (!rail || !any) { if (group) group.remove(); return; }
     if (!group) build();
-    const divider = rail.querySelector(':scope > [data-testid="hatch-spaces-dock-divider"]');
-    const lib = rail.querySelector('[data-hatch-dock-rail-row="system:library"]');
-    const libRow = lib && [...rail.children].find((c) => c.contains(lib));
-    const before = divider || (libRow ? libRow.nextSibling : null);
-    if (!divider && !libRow) { group.remove(); return; }
-    if (group.parentElement !== rail || group.nextSibling !== before) rail.insertBefore(group, before);
+    const rows = [...rail.children].filter((c) => c !== group);
+    const divider = rows.findIndex((c) => c.matches(DIVIDER));
+    const lib = rows.findIndex((c) => c.matches(LIB) || c.querySelector(LIB));
+    if (divider < 0 && lib < 0) { group.remove(); return; }
+    const before = rows[divider > lib ? divider : lib + 1] || null;
+    if (group.parentElement !== rail || group.nextElementSibling !== before) rail.insertBefore(group, before);
+  }
+
+  // Muse は、ウィンドウの高さと項目の数に合わせて、項目の大きさ(要素に直接指定した min-height)と間隔(padding-block)を変えるので、
+  // それに合わせる(読めなければ 34px と 5px)
+  function fit() {
+    const row = group.parentElement && group.parentElement.querySelector('[data-hatch-dock-rail-row^="system:"] [role="button"]');
+    for (const [name, prop, min, max] of [['--mhd-size', 'minHeight', 24, 64], ['--mhd-pad', 'paddingBlock', 0, 16]]) {
+      const n = row ? parseFloat(row.style[prop]) : NaN;
+      const v = n >= min && n <= max ? `${n}px` : '';
+      if (group.style.getPropertyValue(name) !== v) group.style.setProperty(name, v);
+    }
   }
 
   function sync() {
+    // Muse がドックを描き直すと、マウスが外れた合図が届かないので、乗せていたボタンがなくなった・動いたときは説明を消す
+    if (tipFor && !(tipFor.isConnected && tipFor.matches(':hover'))) hideTip();
     if (!group) return;
+    fit();
     for (const b of group.querySelectorAll('.mhd-btn')) {
       const [id, , , panelId, entry] = BUTTONS.find(([x]) => x === b.dataset.id);
       b.hidden = !(shown[id] && available(entry));

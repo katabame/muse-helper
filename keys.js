@@ -50,9 +50,9 @@
   // 機能ごとのオン/オフ(上級者モード)でオフにした機能のショートカットは、キーを奪わず、一覧にも出さない
   const available = (id) => !M.SHORTCUT_NEEDS[id] || !!M[M.SHORTCUT_NEEDS[id]];
   const PALETTE = 'muse-helper-palette';
-  // Muse Helper のパネル(絞り込みの欄などに入力中でも、ショートカットで閉じたりほかのパネルを開いたりできるように)
-  const OWN = ['muse-helper-search', 'muse-helper-snippets', 'muse-helper-bookmarks', 'muse-helper-draftlist', 'muse-helper-export'].map((id) => `#${id}`)
-    .concat('[role="dialog"]:has(> * > .muse-helper-titlebar)').join(','); // 最後は Muse の設定画面
+  // Muse Helper のパネルとウィンドウ(絞り込みの欄などに入力中でも、ショートカットで閉じたりほかのパネルを開いたりできるように)。
+  // 定型文の一覧にはタイトルバーがないので名前で。最後は Muse の設定画面など、タイトルバーを付けたダイアログ
+  const OWN = '#muse-helper-snippets, [id^="muse-helper-"]:has(> .muse-helper-titlebar), [role="dialog"]:has(> * > .muse-helper-titlebar)';
 
   let closeHelp = null; // 表示中の一覧を閉じる(閉じる操作の見張りもやめる)
   function help() {
@@ -148,8 +148,8 @@
     const composer = M.composerInput();
     const editable = t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
     if (editable && t !== composer && !inPalette && !t.closest(OWN)) return;
-    // 入力欄に文章があるときの Alt+↑↓ は、入力欄の中の移動(Mac の段落移動など)を優先する
-    if (t === composer && t.value && /^Arrow/.test(e.code)) return;
+    // 文章のある入力欄での Alt+↑↓ は、入力欄の中の移動(Mac の段落移動など)を優先する。選択肢の欄では、選択肢を開くキーのまま
+    if (/^Arrow/.test(e.code) && editable && ((t.tagName === 'TEXTAREA' && t.value) || t.tagName === 'SELECT')) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     act();

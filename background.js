@@ -487,3 +487,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 });
+
+// アラームは、Chrome の再起動や拡張機能のオフ・オンでなくなることがあるので、service worker が動き始めるたびに、なければ作り直す
+applyAlarms();
+scheduleReset();

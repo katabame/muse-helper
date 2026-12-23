@@ -185,7 +185,7 @@
       'position:fixed', 'top:10px', 'right:110px', 'z-index:2147483647',
       `font:12px/1.3 ${MuseHelper.FONT}`,
       'color:var(--mhb-fg)', 'background:var(--mhb-bg)', 'border:1px solid var(--mhb-line)',
-      'border-radius:10px', 'padding:6px 10px', 'cursor:grab', 'user-select:none',
+      'border-radius:10px', 'padding:6px 10px', 'cursor:grab', 'user-select:none', 'touch-action:none', // 指でもドラッグできるように
       'box-shadow:0 2px 10px var(--mhb-shadow)', 'min-width:120px',
     ].join(';');
     el.lang = 'ja';
@@ -223,7 +223,7 @@
 
     // ドラッグで移動(位置は保存)
     el.addEventListener('pointerdown', (e) => {
-      if (e.target.closest('a')) return; // リンクはドラッグ対象にしない
+      if (e.button !== 0 || e.target.closest('a')) return; // 右クリックなどと、リンクはドラッグ対象にしない
       const r = el.getBoundingClientRect();
       dragging = { dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY, moved: false };
       el.setPointerCapture(e.pointerId);
@@ -234,9 +234,17 @@
       // 4px 未満の動きはクリックとみなす(縮小表示の切り替え)
       if (!dragging.moved && Math.hypot(e.clientX - dragging.x, e.clientY - dragging.y) < 4) return;
       dragging.moved = true;
-      el.style.left = Math.max(0, e.clientX - dragging.dx) + 'px';
-      el.style.top = Math.max(0, e.clientY - dragging.dy) + 'px';
+      const r = room(); // 画面の外へは出さない
+      el.style.left = `${clamp(e.clientX - dragging.dx, r.w)}px`;
+      el.style.top = `${clamp(e.clientY - dragging.dy, r.h)}px`;
       el.style.right = 'auto';
+    });
+    // 途中で取り消された(タッチがスクロールになった・ほかの画面に切り替わったなど): 元の位置に戻す
+    el.addEventListener('pointercancel', () => {
+      if (!dragging) return;
+      dragging = null;
+      el.style.cursor = 'grab';
+      if (pos) applyPos(); else Object.assign(el.style, { left: '', top: '10px', right: '110px' });
     });
     el.addEventListener('pointerup', () => {
       if (!dragging) return;
@@ -547,12 +555,12 @@
     }
   }, 1000);
 
-  // アシスタントの名前を覚える(画面上部のアバターの aria-label。なければタブの名前「Chat — ロチェ」)
+  // アシスタントの名前を覚える(画面上部のアバターの aria-label。なければタブの名前「チャット — ロチェ」)
   function learnAssistant() {
     if (!MuseHelper.alive()) return;
     const pill = document.querySelector('[data-hatch-avatar-accessory="status-pill"][aria-label]');
     let name = pill ? pill.getAttribute('aria-label').trim() : '';
-    if (!name) name = ((document.title.match(/^Chat\s*[—–-]\s*(.+)$/) || [])[1] || '').trim();
+    if (!name) name = ((document.title.match(/^(?:Chat|チャット)\s*[—–-]\s*(.+)$/) || [])[1] || '').trim();
     if (!name || name.length > 40 || name === MuseHelper.assistantName()) return;
     try { chrome.storage.local.set({ [MuseHelper.ASSISTANT_KEY]: name }); } catch (e) {}
   }
@@ -611,13 +619,9 @@
   } catch (e) {}
 
   // ---------- 起動 ----------
-  let timer;
   // Muse Helper が自分で足した部品の中の変化には反応しない
-  const obs = new MutationObserver((list) => {
-    if (list.every((m) => MuseHelper.isOwn(m.target))) return;
-    clearTimeout(timer);
-    timer = setTimeout(scan, 300);
-  });
+  const scanSoon = MuseHelper.settled(scan, 300);
+  const obs = new MutationObserver((list) => { if (!list.every((m) => MuseHelper.isOwn(m.target))) scanSoon(); });
 
   function start() {
     obs.observe(document.body, { childList: true, subtree: true });

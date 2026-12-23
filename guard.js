@@ -72,6 +72,8 @@ MuseHelper.feature('guard', () => {
     no.addEventListener('click', () => done(false));
     const onKey = (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); done(false); }
+      // 送信の Enter を押したままのときに、フォーカスの移った「送信する」が続けて押されないように
+      if (e.key === 'Enter' && e.repeat && chip.contains(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); }
     };
     document.addEventListener('keydown', onKey, true);
     chip.append(msg, yes, no);
@@ -90,6 +92,7 @@ MuseHelper.feature('guard', () => {
     const t = e.target;
     if (!t || t !== M.composerInput() || !t.value.trim()) return;
     if (sendMode === 'mod-enter' && !e.__museHelperSynthetic) return; // 改行は sendkey.js が処理する
+    if (!e.__museHelperSynthetic && M.pickingCommand(t)) return; // 「/」のコマンドの候補の決定(送信ではない)
     if (!shouldAsk()) return;
     e.preventDefault();
     e.stopImmediatePropagation();

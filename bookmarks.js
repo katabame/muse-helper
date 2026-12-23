@@ -20,7 +20,7 @@ MuseHelper.feature('bookmarks', () => {
   const SVG = 'http://www.w3.org/2000/svg';
   const STAR = 'M12 3.6l2.55 5.17 5.7.83-4.12 4.02.97 5.68L12 16.62l-5.1 2.68.97-5.68L3.75 9.6l5.7-.83z';
 
-  let marks = {}; // { [メッセージID]: { path, title, text, body, len, at, user, savedAt, memo, tags } }
+  let marks = {}; // { [メッセージID]: { path, title(会話の名前), text, body, len, at, user, savedAt, memo, tags } }
   let viewing = null; // 全文を表示中のブックマーク ID
   let autoLoad = true; // 読み込まれていないメッセージへ移動するとき、過去のメッセージを自動で読み込む
   let loading = null; // 自動で読み込み中 { id, count, still, timer }
@@ -472,7 +472,7 @@ MuseHelper.feature('bookmarks', () => {
   const BODY_VERSION = 2;
   function capture(id, msgEl) {
     const b = marks[id];
-    if (!b) return false;
+    if (!b || M.isBoxed(msgEl)) return false; // 画面から離れていて描かれていないものは、近づいて描かれたら取り込む
     const quick = M.messageText(msgEl).length;
     if (b.body && b.v === BODY_VERSION && msgEl.__museBmSeen === quick) return false; // このタブで前回から変わっていない
     msgEl.__museBmSeen = quick;
@@ -500,8 +500,8 @@ MuseHelper.feature('bookmarks', () => {
       const m = M.messages().find((x) => x.el === msgEl);
       marks[id] = {
         path: location.pathname,
-        title: M.chatTitle(),
-        text: M.messageText(msgEl).replace(/^(自分|相手|ユーザー|アシスタント)(メッセージ)?[:：]\s*/, '').slice(0, 160),
+        title: M.chatName(),
+        text: M.messageText(msgEl).slice(0, 160),
         at: m && m.at,
         user: !!(m && m.user),
         agent: (m && !m.user && M.assistantName()) || undefined, // 保存したときのアシスタントの名前
@@ -719,14 +719,18 @@ MuseHelper.feature('bookmarks', () => {
   // 画面の切り替えの途中は、パスと「開いている行」が一瞬食い違うことがあるので、
   // 表示中の会話(data-hatch-route-key="thread:<ID>")がパスと一致し、同じ組を1秒以上続けて見たときだけ覚える
   let seenPair = null; // { path, name, at }
-  function learn() {
-    const cur = document.querySelector(`${ROW}[aria-current="page"]`);
-    const name = cur && rowName(cur);
+  // 画面に出ている会話が、今のパスの会話に替わったか(移った直後は、読み込みが終わるまで前の会話が出ていることがある)。
+  // 目印の data-hatch-route-key は、トップの会話が「main」、ほかは「thread:<ID>」。どちらでもなければ見分けられないので、替わったとみなす
+  function paneReady() {
+    const keys = [...document.querySelectorAll('[data-hatch-route-key]')].map((x) => x.getAttribute('data-hatch-route-key')).filter((k) => /^(main$|thread:)/.test(k));
     const path = location.pathname;
-    const id = path.split('/').pop();
-    const pane = document.querySelector('[data-hatch-route-key^="thread:"]');
+    return !keys.length || keys.includes(path === '/' ? 'main' : `thread:${path.split('/').pop()}`);
+  }
+  function learn() {
+    const path = location.pathname;
     // 会話のページ(/thread/<ID>)のときだけ。フィードなどのページでも、サイドバーでは直前の会話の行が選ばれたままになっている
-    if (!name || !id || !M.isThreadPath(path) || (pane && pane.getAttribute('data-hatch-route-key') !== `thread:${id}`)) { seenPair = null; return; }
+    const name = M.isThreadPath(path) ? M.chatName() : '';
+    if (!name || !paneReady()) { seenPair = null; return; }
     if (names[path] === name) return;
     if (!seenPair || seenPair.path !== path || seenPair.name !== name) { seenPair = { path, name, at: Date.now() }; return; }
     if (Date.now() - seenPair.at < 1000) return;
@@ -753,19 +757,22 @@ MuseHelper.feature('bookmarks', () => {
     learn();
     const counts = {};
     if (sidebarBadge) for (const b of Object.values(marks)) if (!isFeed(b)) counts[b.path] = (counts[b.path] || 0) + 1;
-    // 名前 → パス(覚えた名前と、ブックマークを保存したときのタブのタイトル)
+    // 名前 → パス(覚えた名前と、ブックマークを保存したときの名前)
     const byName = {};
     // 以前に時刻ごと覚えた名前(「お部屋づくりWed」)も、時刻を外して行の名前と突き合わせる
     const add = (name, path) => {
       for (const n of new Set([name, M.threadDisplayName(name)])) if (n) (byName[n] = byName[n] || new Set()).add(path);
     };
+    add(M.MAIN_CHAT, '/');
     for (const [path, name] of Object.entries(names)) add(name, path);
-    for (const b of Object.values(marks)) if (!names[b.path]) add(b.title, b.path);
+    for (const b of Object.values(marks)) if (!names[b.path]) add(M.titleName(b.title), b.path);
+    const inChat = location.pathname === '/' || M.isThreadPath(location.pathname);
     for (const r of document.querySelectorAll(ROW)) {
       let n = 0;
       if (sidebarBadge) {
-        // 開いている会話の行は今のパスで確実に分かる。ほかは名前で(同じ名前の会話が複数あるときは出さない)
-        const paths = r.getAttribute('aria-current') === 'page' ? [location.pathname] : [...(byName[rowName(r)] || [])];
+        // 開いている会話の行は今のパスで確実に分かる(フィードなどでは、直前の会話の行が選ばれたままなので除く)。
+        // ほかは名前で(同じ名前の会話が複数あるときは出さない)
+        const paths = inChat && r.getAttribute('aria-current') === 'page' ? [location.pathname] : [...(byName[rowName(r)] || [])];
         if (paths.length === 1) n = counts[paths[0]] || 0;
       }
       setBadge(r, n, r.querySelector(':scope > button[data-slot="dropdown-menu-trigger"]'));
@@ -779,8 +786,11 @@ MuseHelper.feature('bookmarks', () => {
     }
   }
 
-  // 会話の名前: 今の会話なら「この会話」、ほかはサイドバーで覚えた名前、なければ保存したときのタブの名前
-  const chatName = (b) => (isFeed(b) ? 'フィード' : b.path === location.pathname ? 'この会話' : (names[b.path] && M.threadDisplayName(names[b.path])) || b.title || '別の会話');
+  // 会話の名前: サイドバーで覚えた名前、なければ保存したときの名前
+  const fullName = (b) => (isFeed(b) ? 'フィード' : b.path === '/' ? M.MAIN_CHAT
+    : (names[b.path] && M.threadDisplayName(names[b.path])) || M.titleName(b.title) || '別の会話');
+  // 一覧に出す名前: 今の会話なら「この会話」
+  const chatName = (b) => (!isFeed(b) && b.path === location.pathname ? 'この会話' : fullName(b));
 
   // ---------- 一覧のパネル ----------
   const panel = () => document.getElementById(PANEL);
@@ -836,25 +846,35 @@ MuseHelper.feature('bookmarks', () => {
     const list = Object.entries(marks).map(([id, b]) => ({ id, ...b }));
     const q = query.trim().toLowerCase();
     const tagged = tagFilter ? list.filter((b) => tagsOf(b).includes(tagFilter)) : list;
-    return q ? tagged.filter((b) => `${b.headline || ''}\n${b.body ? flat(b.body) : b.text}\n${b.memo || ''}\n${b.title || ''}\n${names[b.path] || ''}`.toLowerCase().includes(q)) : tagged;
+    return q ? tagged.filter((b) => `${b.headline || ''}\n${b.body ? flat(b.body) : b.text}\n${b.memo || ''}\n${fullName(b)}`.toLowerCase().includes(q)) : tagged;
   }
 
   function render() {
     const p = panel();
     if (!p) return;
-    const list = Object.keys(marks);
-    const shown = matched();
-    p.querySelector('.bm-title').textContent = `ブックマーク(${list.length}件)`;
-    const body = p.querySelector('.bm-body');
-    body.textContent = '';
     if (viewing && !marks[viewing]) viewing = null;
+    if (editing && !marks[editing]) editing = null;
+    const list = Object.keys(marks);
+    p.querySelector('.bm-title').textContent = `ブックマーク(${list.length}件)`;
+    // ほかの変更(ほかのタブでの追加など)が届いても、次の間は作り直さない
+    // - メモを書いているとき(書きかけの文字が消えないように。書き終わると描き直す)
+    const memo = p.querySelector('.bm-memo-input');
+    if (memo && memo.dataset.id === editing && document.activeElement === memo) return;
+    // - 全文を表示していて、内容が同じとき(選んでいる文字や、読んでいる位置が変わらないように)
+    const body = p.querySelector('.bm-body');
+    const sig = viewing && !loading ? JSON.stringify([viewing, note, marks[viewing], chatName(marks[viewing]), M.fmt12()]) : '';
+    if (sig && body.__mhSig === sig) return;
+    body.__mhSig = sig;
+    const shown = matched();
+    body.textContent = '';
     p.classList.toggle('bm-wide', !!viewing);
     p.querySelector('.bm-tools').style.display = viewing ? 'none' : '';
     renderTagFilter(p.querySelector('.bm-tags'), list.length);
     p.querySelector('.bm-digest').style.display = viewing || !shown.length ? 'none' : '';
     p.querySelector('.bm-digest span').textContent = `ダイジェスト書き出し(${query.trim() || tagFilter ? '絞り込み中の ' : ''}${shown.length}件)`;
     if (loading) {
-      const n = el('div', 'bm-note', `過去のメッセージを読み込んでいます…(読み込み済み ${loading.count} 件)`);
+      const n = el('div', 'bm-note bm-loading');
+      n.appendChild(el('span', '', loadingText()));
       const stop = el('button', 'bm-btn', '中止');
       stop.type = 'button';
       stop.addEventListener('click', () => { const id = loading && loading.id; stopLoad(); if (id) view(id, ''); });
@@ -909,6 +929,7 @@ MuseHelper.feature('bookmarks', () => {
           const box = el('div', 'bm-go');
           box.append(el('div', 'bm-text', (isFeed(b) && b.headline) || b.text || '(本文なし)'));
           const input = el('input', 'bm-memo-input');
+          input.dataset.id = b.id;
           input.type = 'text';
           input.maxLength = 200;
           input.value = b.memo || '';
@@ -1159,9 +1180,8 @@ MuseHelper.feature('bookmarks', () => {
     const groups = new Map();
     for (const b of items) groups.set(b.path, [...(groups.get(b.path) || []), b]);
     const out = ['# ブックマーク', '', `- 書き出し日時: ${M.mdStamp(Date.now())}`, `- メッセージ: ${items.length}件`];
-    for (const [path, list] of groups) {
-      const name = isFeed(list[0]) ? 'フィード' : path === '/' ? 'メインチャット' : (names[path] && M.threadDisplayName(names[path])) || list[0].title || '別の会話';
-      out.push('', `## ${name}`);
+    for (const list of groups.values()) {
+      out.push('', `## ${fullName(list[0])}`);
       for (const b of list) out.push(...M.mdMessage(isFeed(b) ? b.headline || 'フィードの記事' : b.user ? '自分' : b.agent || M.otherName(), b.at, texts.get(b.id)));
     }
     return M.mdDocument(out);
@@ -1269,16 +1289,19 @@ MuseHelper.feature('bookmarks', () => {
   // 会話のメッセージが出てから1.5秒たっても見つからなければ(まだ読み込まれていない)、自動で読み込むか全文を表示する
   function waitAndScroll(id) {
     const until = Date.now() + 15000;
-    let shownAt = 0;
+    let shownAt = 0, arrived = false;
     (function wait() {
+      if (!marks[id]) return;
+      const there = location.pathname === marks[id].path;
+      if (arrived && !there) return; // 待っている間に、ほかの会話やページへ移った
+      arrived = arrived || there;
       const target = findMessage(id);
       if (target) return settle(id);
-      const pane = document.querySelector('[data-hatch-route-key^="thread:"]');
-      const ready = M.messages().length && (!pane || pane.getAttribute('data-hatch-route-key') === `thread:${location.pathname.split('/').pop()}`);
+      const ready = there && M.messages().length && paneReady();
       if (ready && !shownAt) shownAt = Date.now();
       if (shownAt && Date.now() - shownAt > 1500) return fallback(id);
       if (Date.now() < until) return setTimeout(wait, 300);
-      fallback(id);
+      if (there) fallback(id); else view(id, NOT_LOADED);
     })();
   }
 
@@ -1287,15 +1310,21 @@ MuseHelper.feature('bookmarks', () => {
   // 6秒続けて件数が増えなければ(会話の先頭まで読み込んだ)、あきらめて全文を表示する
   const LOAD_LIMIT = 120000;
   const scroller = () => M.scrollerOf(document.querySelector('[data-message-id]'));
+  const loadingText = () => `過去のメッセージを読み込んでいます…(読み込み済み ${loading.count} 件)`;
   function startLoad(id) {
     stopLoad();
-    const st = { id, count: document.querySelectorAll('[data-message-id]').length, still: 0, timer: 0, until: Date.now() + LOAD_LIMIT };
+    const st = { id, path: location.pathname, count: document.querySelectorAll('[data-message-id]').length, still: 0, timer: 0, until: Date.now() + LOAD_LIMIT };
     loading = st;
     viewing = null;
     note = '';
     if (panel()) render(); else open();
     const step = () => {
       if (loading !== st) return;
+      if (location.pathname !== st.path) { // 読み込んでいる間に、ほかの会話やページへ移った
+        loading = null;
+        render();
+        return;
+      }
       const target = findMessage(id);
       if (target) {
         loading = null;
@@ -1318,7 +1347,9 @@ MuseHelper.feature('bookmarks', () => {
         s.scrollTop = -s.scrollHeight;
         if (s.scrollTop === before) s.scrollTop = before + 80;
       }
-      render();
+      // 件数だけを書き換える(一覧ごと作り直すと、「中止」を押している途中のボタンが入れ替わって効かないことがある)
+      const text = panel() && panel().querySelector('.bm-loading > span');
+      if (text) text.textContent = loadingText(); else render();
       st.timer = setTimeout(step, 500);
     };
     st.timer = setTimeout(step, 100);
@@ -1404,11 +1435,9 @@ MuseHelper.feature('bookmarks', () => {
   };
 
   // ---------- 起動 ----------
-  let timer;
+  const ensureSoon = M.settled(() => { if (M.alive()) ensure(); }, 250);
   new MutationObserver((list) => {
-    if (list.every((m) => m.target.closest && m.target.closest(`.${BTN}, .${FEED_BTN}, #${PANEL}`))) return;
-    clearTimeout(timer);
-    timer = setTimeout(() => { if (M.alive()) ensure(); }, 250);
+    if (!list.every((m) => m.target.closest && m.target.closest(`.${BTN}, .${FEED_BTN}, #${PANEL}`))) ensureSoon();
   }).observe(document.documentElement, { childList: true, subtree: true });
 
   try {

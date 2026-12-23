@@ -232,10 +232,17 @@ MuseHelper.feature('guide', () => {
   }
 
   function onKey(e) {
-    if (!card()) return;
+    if (!card() || e.isComposing || e.keyCode === 229) return; // 日本語の変換中のキーは変換に使う
+    const t = e.target;
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
-    else if (e.key === 'ArrowRight' && !e.altKey) { e.preventDefault(); e.stopPropagation(); if (idx < steps.length - 1) go(idx + 1); }
-    else if (e.key === 'ArrowLeft' && !e.altKey) { e.preventDefault(); e.stopPropagation(); if (idx > 0) go(idx - 1); }
+    // ← → で前後のページへ(文章を書いているときは、カーソルの移動のまま)
+    else if (/^Arrow(Left|Right)$/.test(e.key) && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+      !(t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)))) {
+      e.preventDefault();
+      e.stopPropagation();
+      const to = idx + (e.key === 'ArrowRight' ? 1 : -1);
+      if (to >= 0 && to < steps.length) go(to);
+    }
   }
 
   M.guide = { open: () => open(false), close: () => close(false) };
@@ -246,7 +253,7 @@ MuseHelper.feature('guide', () => {
     if (seen || card() || !M.alive()) return;
     if (!document.querySelector('[data-hatch-shell-composer-layer]') || !M.composerInput()) return; // チャットの画面
     if (document.getElementById('muse-helper-whatsnew')) return; // 変更点のパネルを閉じてから
-    if (document.querySelector('[role="dialog"]')) return; // Muse のダイアログ・ほかのパネルを開いている間は出さない
+    if (document.querySelector('[role="dialog"], #muse-helper-summary-prompt')) return; // Muse のダイアログ・ほかのパネルを開いている間は出さない
     if (!M.messages().length && Date.now() - startedAt < 8000) return; // 会話の読み込みを少し待つ
     seen = true; // このタブでは1回だけ
     open(true);

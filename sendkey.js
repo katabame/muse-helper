@@ -9,15 +9,16 @@
 
   const isComposer = (t) => t && t.tagName === 'TEXTAREA' && t === M.composerInput();
 
-
   // window のキャプチャで受けて、Muse(React のルート)や他のスクリプトより先に処理する
   window.addEventListener('keydown', (e) => {
     if (mode !== 'mod-enter' || e.key !== 'Enter' || e.isComposing || e.keyCode === 229) return;
     if (e.__museHelperSynthetic || !isComposer(e.target)) return;
     if (e.shiftKey || e.altKey) return; // Shift+Enter などは Muse の標準のまま
+    const mod = e.ctrlKey || e.metaKey;
+    if (!mod && M.pickingCommand(e.target)) return; // 「/」のコマンドの候補の決定
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (e.ctrlKey || e.metaKey) {
+    if (mod) {
       if (e.target.value.trim()) M.send(e.target); // 送信ボタン(なければ Enter)で送る
     } else {
       M.insertText(e.target, '\n'); // 改行(元に戻す(⌘Z)も効く)

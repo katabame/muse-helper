@@ -71,7 +71,8 @@
   const prefValue = (k, v) => (typeof v === 'boolean' ? v : PREF_DEFAULTS[k]);
   let snippets = []; // 定型文 [{ id, title, text }]
   let snippetEditing = null; // 編集中の定型文の ID('new' は追加)
-  let snippetPreset = null; // 追加のフォームに最初から入れておく内容 { title, text }(ブックマークから作るとき)
+  let snippetDraft = { title: '', text: '' }; // 編集のフォームに書いている内容(保存かキャンセルをするまで、ウィンドウを閉じても残す)
+  let snippetRev = 0; // 編集を始めるたびに増やす番号(同じ番号の間は、フォームを作り直さない)
   let snippetConfirm = { id: null, until: 0 }; // 削除の確認待ち
   let activity = null; // 利用の記録 { days: { 'YYYY-MM-DD': { sent, recv, sentChars, recvChars } } }
   let pendingImport = null; // 読み込み待ちのバックアップ { name, data, exportedAt }
@@ -98,6 +99,7 @@
       max-height: min(80vh, 820px); display: flex; flex-direction: column; box-sizing: border-box; overflow: hidden;
       border: 1px solid rgba(0,0,0,.1); border-radius: 14px; box-shadow: 0 8px 32px rgba(0,0,0,.18); pointer-events: auto; }
     html.dark .muse-helper-setwin { border-color: rgba(255,255,255,.1); }
+    .muse-helper-setwin:focus { outline: none; }
     .muse-helper-setwin-body > * > h2:first-child { display: none; }
     .${PANE} [role="radio"] { cursor: pointer; }
     .${PANE} [role="radio"] .muse-helper-check { visibility: hidden; }
@@ -378,7 +380,8 @@
     ['データと管理', ['drafts', 'prompts', 'backup', 'update', 'advanced', 'dev']],
   ];
 
-  // 項目のウィンドウを開く(開いていれば前に出す)。開いたウィンドウを返す
+  // 項目のウィンドウを開く(開いていれば前に出す)。開いたウィンドウを返す。
+  // Tab で中の部品に移れ、Esc で閉じられるように、フォーカスをウィンドウに移す。閉じたら元の場所に戻す
   function openSection(id) {
     const sec = SECTIONS[id];
     if (!sec) return null;
@@ -386,25 +389,51 @@
     if (w) {
       MuseHelper.unfold(w);
       MuseHelper.raise(w);
+      if (!w.contains(document.activeElement)) w.focus({ preventScroll: true });
       return w;
     }
+    const opener = document.activeElement;
     w = el('div', 'muse-helper-setwin bg-bg-primary dark:bg-fill-primary');
     w.id = WIN + id;
     w.lang = 'ja';
+    w.tabIndex = -1;
     w.setAttribute('role', 'region');
     w.setAttribute('aria-label', `Muse Helper の設定: ${sec.title}`);
     const pane = el('div', `${PANE} muse-helper-setwin-body min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-4`);
     pane.appendChild(sec.build());
     const close = () => {
       if (pane.querySelector('.muse-helper-shortcuts')) stopCapturing();
+      const inside = w.contains(document.activeElement);
       w.remove();
+      if (inside && opener && opener !== document.body && opener.isConnected) opener.focus({ preventScroll: true });
     };
     w.append(MuseHelper.titleBar(`Muse Helper — ${sec.title}`, close), pane);
     document.body.appendChild(w);
+    w.focus({ preventScroll: true });
     syncPane(pane);
     return w;
   }
   MuseHelper.openSettingsSection = openSection;
+
+  // 開いたままにしている間に変わる表示を新しくする(everyTick から)
+  // - 「この会話」: 会話を移った・メッセージが増えた・書き込み中の返信が伸びたとき(3秒ごとに確かめる)
+  // - 「最終取得: 5分前」のような、今からの時間(30秒ごと)
+  let statsAt = 0, statsMark = '', agoAt = 0;
+  function refreshPanes() {
+    if (document.hidden || !document.querySelector('.' + PANE)) return;
+    const now = Date.now();
+    if (now - statsAt >= 3000 && document.querySelector('.muse-helper-stats')) {
+      statsAt = now;
+      const list = document.querySelectorAll('[data-message-id]'), last = list[list.length - 1];
+      const mark = [location.pathname, list.length, document.querySelectorAll('.muse-ts-label').length,
+        ...(last ? [list[0].dataset.messageId, last.dataset.messageId, last.textContent.length] : [])].join('|');
+      if (mark !== statsMark) { statsMark = mark; syncAll(syncStats); }
+    }
+    if (now - agoAt >= 30000) {
+      agoAt = now;
+      for (const fn of [syncPace, syncUpdate, syncDev]) syncAll(fn);
+    }
+  }
 
   // 選択肢のカード(行をクリックで選択、選ばれた行にチェック)
   function radioCard(groupName, label, options, onChoose) {
@@ -477,7 +506,7 @@
     wk.appendChild(el('div', 'muse-helper-chart muse-helper-weeks px-3 pt-2 pb-2'));
     wrap.appendChild(wk);
     wrap.appendChild(el('div', 'px-3 pt-1.5 text-caption-1 text-text-secondary',
-      'この版を入れてから、使用率を読むたびに週ごとにまとめて記録します(最大26週)。それより前は、残っている使用率の記録(14日分)から作ります。'));
+      'この版を入れてから、使用率を読み取るたびに週ごとにまとめて記録します(最大26週)。それより前は、残っている使用率の記録(14日分)から作ります。'));
     wrap.appendChild(el('h3', 'text-subheadline-emphasized text-text-secondary mt-3 mb-1.5', 'トークン数(目安)'));
     wrap.appendChild(tok);
     wrap.appendChild(el('div', 'px-3 pt-1.5 text-caption-1 text-text-secondary',
@@ -693,7 +722,7 @@
     const st = conversationStats();
     const rows = [];
     if (!st) {
-      rows.push(['会話を開いているときに表示されます', '会話の画面で設定を開くと、メッセージ数や文字数などを確認できます']);
+      rows.push(['会話を開いているときに表示されます', '会話の画面に移ると、メッセージ数や文字数などを確認できます']);
     } else {
       const n = (v) => v.toLocaleString();
       const avg = (s) => (s.n ? `平均 ${n(Math.round(s.chars / s.n))}字` : '');
@@ -908,7 +937,8 @@
     const sig = JSON.stringify([days, fmt12, M.dayKey(Date.now())]);
     if (card.dataset.sig === sig) return;
     card.dataset.sig = sig;
-    const wasOpen = !!card.querySelector('details[open]');
+    const table = card.querySelector('.muse-helper-act-chart details'); // 日ごとの表(時間帯の表は heatOpen で覚える)
+    const wasOpen = !!(table && table.open);
     card.textContent = '';
     const keys = Object.keys(days).sort();
     if (!keys.length) {
@@ -972,19 +1002,39 @@
     syncAll(syncSnippets);
   }
 
-  function snippetForm(sn) {
-    const init = sn || snippetPreset || { title: '', text: '' };
-    const f = el('div', 'flex flex-col gap-2 px-3 py-2');
+  // 編集を始める(id が 'new' なら追加)。init: フォームに最初に入れておく内容
+  function editSnippet(id, init) {
+    snippetEditing = id;
+    snippetDraft = { title: (init && init.title) || '', text: (init && init.text) || '' };
+    snippetRev++;
+    syncAll(syncSnippets);
+  }
+  // 編集を終える(保存・キャンセル)。next: 保存する定型文。フォームが消えてもキー操作を続けられるように、その行にフォーカスを移す
+  function endSnippet(next) {
+    const id = snippetEditing;
+    snippetEditing = null;
+    if (next) saveSnippets(next); else syncAll(syncSnippets);
+    const card = document.querySelector('.muse-helper-snippets');
+    const btn = card && (card.querySelector(`[data-snippet="${CSS.escape(id)}"] [data-act="edit"]`) || card.querySelector('.muse-helper-snippet-add'));
+    if (btn) btn.focus({ preventScroll: true });
+  }
+
+  function snippetForm() {
+    const f = el('div', 'muse-helper-snippet-form flex flex-col gap-2 px-3 py-2');
+    f.dataset.rev = String(snippetRev);
     const title = el('input', 'muse-helper-field');
     title.type = 'text';
     title.maxLength = 60;
     title.placeholder = '名前(例: 要約のお願い)';
     title.setAttribute('aria-label', '定型文の名前');
-    title.value = init.title;
+    title.setAttribute('data-1p-ignore', ''); // 1Password が氏名の欄と間違えて、アイコンを重ねるため
+    title.value = snippetDraft.title;
+    title.addEventListener('input', () => { snippetDraft.title = title.value; });
     const text = el('textarea', 'muse-helper-field');
     text.placeholder = '挿入する文章(例: 次の文章を要約してください。\n\n{選択中の文字}{カーソル})';
     text.setAttribute('aria-label', '挿入する文章');
-    text.value = init.text;
+    text.value = snippetDraft.text;
+    text.addEventListener('input', () => { snippetDraft.text = text.value; });
     const btns = el('div', 'flex gap-2 justify-end');
     const cursor = el('button', 'muse-helper-btn', '{カーソル} を入れる');
     cursor.type = 'button';
@@ -993,73 +1043,87 @@
     const cancel = el('button', 'muse-helper-btn', 'キャンセル');
     const ok = el('button', 'muse-helper-btn primary', '保存');
     cancel.type = ok.type = 'button';
-    cancel.addEventListener('click', () => { snippetEditing = null; syncAll(syncSnippets); });
+    cancel.addEventListener('click', () => endSnippet());
     ok.addEventListener('click', () => {
       const v = { title: title.value.trim(), text: text.value };
       if (!v.text.trim()) return text.focus();
-      snippetEditing = null;
-      if (sn) saveSnippets(snippets.map((x) => (x.id === sn.id ? { ...x, ...v } : x)));
-      else saveSnippets([...snippets, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...v }]);
+      endSnippet(snippetEditing === 'new'
+        ? [...snippets, { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ...v }]
+        : snippets.map((x) => (x.id === snippetEditing ? { ...x, ...v } : x)));
     });
     btns.append(cursor, cancel, ok);
     const hint = el('div', 'text-caption-1 text-text-secondary',
       '{日付} {時刻} {曜日} {選択中の文字} {クリップボード} は挿入するときに中身に置き換わります。{カーソル} の位置にカーソルを置きます');
     f.append(title, text, hint, btns);
-    setTimeout(() => (sn ? text : title).focus());
+    setTimeout(() => (snippetEditing === 'new' ? title : text).focus());
     return f;
+  }
+  // 一覧の1行(confirming: 「削除」をもう一度押すのを待っている)
+  function snippetRow(sn, confirming) {
+    const r = row();
+    r.dataset.snippet = sn.id;
+    r.appendChild(texts(sn.title || '(名前なし)', sn.text.replace(/\s+/g, ' ').slice(0, 80)));
+    const btns = el('div', 'flex gap-1 self-center ps-2');
+    const edit = el('button', 'muse-helper-btn', '編集');
+    const del = el('button', 'muse-helper-btn danger', confirming ? 'もう一度押すと削除' : '削除');
+    edit.type = del.type = 'button';
+    edit.dataset.act = 'edit';
+    del.dataset.act = 'delete';
+    edit.addEventListener('click', () => editSnippet(sn.id, sn));
+    del.addEventListener('click', () => {
+      if (!confirming) {
+        snippetConfirm = { id: sn.id, until: Date.now() + 3000 };
+        syncAll(syncSnippets);
+        setTimeout(() => syncAll(syncSnippets), 3100);
+        return;
+      }
+      snippetConfirm = { id: null, until: 0 };
+      saveSnippets(snippets.filter((x) => x.id !== sn.id));
+    });
+    btns.append(edit, del);
+    r.appendChild(btns);
+    return r;
   }
 
   function syncSnippets(pane) {
     const card = pane.querySelector('.muse-helper-snippets');
     if (!card) return;
+    // 編集している定型文がほかのタブなどで消されたら、書いている内容を残して「追加」にする
+    if (snippetEditing && snippetEditing !== 'new' && !snippets.some((x) => x.id === snippetEditing)) snippetEditing = 'new';
     const confirming = snippetConfirm.until > Date.now() ? snippetConfirm.id : null;
-    const sig = JSON.stringify([snippets, snippetEditing, snippetPreset, confirming]);
-    if (card.dataset.sig === sig) return; // 入力中に作り直さない
+    // (storage から戻ってくる定型文は項目の順が変わるので、値を並べて比べる)
+    const sig = JSON.stringify([snippets.map((x) => [x.id, x.title, x.text]), snippetEditing, snippetRev, confirming, keyText('snippet')]);
+    if (card.dataset.sig === sig) return;
     card.dataset.sig = sig;
-    card.textContent = '';
-    snippets.forEach((sn, i) => {
-      if (i) card.appendChild(divider());
-      if (snippetEditing === sn.id) return card.appendChild(snippetForm(sn));
-      const r = row();
-      r.appendChild(texts(sn.title || '(名前なし)', sn.text.replace(/\s+/g, ' ').slice(0, 80)));
-      const btns = el('div', 'flex gap-1 self-center ps-2');
-      const edit = el('button', 'muse-helper-btn', '編集');
-      const del = el('button', 'muse-helper-btn danger', confirming === sn.id ? 'もう一度押すと削除' : '削除');
-      edit.type = del.type = 'button';
-      edit.addEventListener('click', () => { snippetEditing = sn.id; syncAll(syncSnippets); });
-      del.addEventListener('click', () => {
-        if (confirming !== sn.id) {
-          snippetConfirm = { id: sn.id, until: Date.now() + 3000 };
-          syncAll(syncSnippets);
-          setTimeout(() => syncAll(syncSnippets), 3100);
-          return;
-        }
-        snippetConfirm = { id: null, until: 0 };
-        saveSnippets(snippets.filter((x) => x.id !== sn.id));
-      });
-      btns.append(edit, del);
-      r.appendChild(btns);
-      card.appendChild(r);
-    });
-    if (snippets.length) card.appendChild(divider());
-    if (snippetEditing === 'new') card.appendChild(snippetForm(null));
-    else {
-      card.appendChild(actionRow('muse-helper-snippet-add', 'button', '定型文を追加',
-        `会話の画面で ${keyText('snippet')} を押すと一覧が出て、選ぶと入力欄に挿入します`, () => {
-          snippetEditing = 'new';
-          snippetPreset = null;
-          syncAll(syncSnippets);
-        }));
-    }
+    // 行や行のボタンにフォーカスがあれば、作り直したあとの同じ場所に戻す
+    const focused = card.contains(document.activeElement) ? document.activeElement : null;
+    const back = !focused ? '' : focused.dataset.act
+      ? `[data-snippet="${CSS.escape(focused.closest('[data-snippet]').dataset.snippet)}"] [data-act="${focused.dataset.act}"]`
+      : focused.matches('.muse-helper-snippet-add') ? '.muse-helper-snippet-add' : '';
+    // 同じ編集の間は、フォームは動かさずに残し(書きかけの文章・カーソル・日本語の変換が消えないように)、ほかの行だけを作り直す
+    const old = card.querySelector(':scope > .muse-helper-snippet-form');
+    const keep = snippetEditing && old && old.dataset.rev === String(snippetRev) ? old : null;
+    for (const c of [...card.children]) if (c !== keep) c.remove();
+    const form = keep || (snippetEditing ? snippetForm() : null);
+    const list = snippets.map((sn) => (form && sn.id === snippetEditing ? form : snippetRow(sn, confirming === sn.id)));
+    list.push(snippetEditing === 'new' ? form : actionRow('muse-helper-snippet-add', 'button', '定型文を追加',
+      `会話の画面で ${keyText('snippet')} を押すと一覧が出て、選ぶと入力欄に挿入します`, () => editSnippet('new')));
+    const nodes = list.flatMap((n, i) => (i ? [divider(), n] : [n]));
+    if (keep) {
+      const i = nodes.indexOf(keep);
+      keep.before(...nodes.slice(0, i));
+      keep.after(...nodes.slice(i + 1));
+    } else card.append(...nodes);
+    const btn = back && (card.querySelector(back) || card.querySelector('.muse-helper-snippet-add'));
+    if (btn) btn.focus({ preventScroll: true });
   }
 
-  // ブックマーク(bookmarks.js)から: 設定画面を開き、内容を入れた追加のフォームを出す。同じ文章の定型文があれば、その編集を開く
-  MuseHelper.newSnippet = async (preset) => {
+  // ブックマーク(bookmarks.js)から: 「定型文」のウィンドウを開き、内容を入れた追加のフォームを出す。同じ文章の定型文があれば、その編集を開く
+  MuseHelper.newSnippet = (preset) => {
     const same = snippets.find((x) => x.text.trim() === preset.text.trim());
-    snippetEditing = same ? same.id : 'new';
-    snippetPreset = same ? null : preset;
+    if (!same) editSnippet('new', preset);
+    else if (snippetEditing !== same.id) editSnippet(same.id, same);
     const w = openSection('snippets');
-    syncAll(syncSnippets);
     const form = w.querySelector('.muse-helper-snippets textarea');
     if (form) setTimeout(() => form.scrollIntoView({ block: 'center' }), 50);
   };
@@ -1259,7 +1323,7 @@
       `ありません。会話を開いてコマンドパレット(${keyText('palette')})の「この会話の通知をミュートする」で追加できます`));
     card.appendChild(head);
     for (const path of mutedChats) {
-      const name = path === '/' ? 'メインチャット' : threadNames[path] ? MuseHelper.threadDisplayName(threadNames[path]) : `会話 ${path.split('/').pop().slice(0, 8)}…`;
+      const name = path === '/' ? MuseHelper.MAIN_CHAT : threadNames[path] ? MuseHelper.threadDisplayName(threadNames[path]) : `会話 ${path.split('/').pop().slice(0, 8)}…`;
       const r = row();
       r.appendChild(texts(name));
       const b = el('button', 'muse-helper-btn', '解除');
@@ -1397,46 +1461,39 @@
     });
   }
 
-  async function copyText(text) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch (e) {
-      // フォーカスやユーザー操作の条件を満たさないとき用の予備
-      const ta = document.createElement('textarea');
-      ta.value = text;
-      ta.style.cssText = 'position:fixed;top:-1000px;opacity:0';
-      document.body.appendChild(ta);
-      ta.select();
-      const ok = document.execCommand('copy');
-      ta.remove();
-      return ok;
-    }
-  }
-
   const maskIds = (s) => String(s)
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<uuid>')
     .replace(/\d{10,}/g, '<id>');
 
-  // chrome.storage.local の中身(下書きの本文は文字数だけ、使用率の記録は件数と範囲だけ)
-  function storageSummary() {
-    return new Promise((resolve) => {
-      chrome.storage.local.get(null, (all) => {
-        const out = {};
-        for (const [k, v] of Object.entries(all || {})) {
-          if (k === MuseHelper.DRAFTS_KEY && v && typeof v === 'object') {
-            out[k] = Object.fromEntries(Object.entries(v).map(([p, d]) => [maskIds(p), { chars: (d && d.text || '').length, at: d && new Date(d.at).toLocaleString() }]));
-          } else if (k === MuseHelper.PROMPTS_KEY && Array.isArray(v)) {
-            out[k] = { count: v.length };
-          } else if (k === MuseHelper.HISTORY_KEY && Array.isArray(v)) {
-            out[k] = { count: v.length, first: v[0], last: v[v.length - 1] };
-          } else {
-            out[k] = v;
-          }
-        }
-        resolve(out);
-      });
-    });
+  // chrome.storage.local の中身の概要。Issue などに貼れるように、文章・名前・ID の入るものは件数や文字数だけにする
+  // (そのようなキーを足したら、ここにも足す)。ほかの値は、ID らしき部分だけを伏せてそのまま出す
+  const countOf = (v) => (Array.isArray(v) ? v.length : Object.keys(v).length);
+  const SUMMARIES = {
+    [MuseHelper.DRAFTS_KEY]: (v) => Object.values(v).map((d) => ({ chars: d.text.length, at: new Date(d.at).toLocaleString() })),
+    [MuseHelper.HISTORY_KEY]: (v) => ({ count: v.length, first: v[0], last: v[v.length - 1] }),
+    [MuseHelper.ACTIVITY_KEY]: (v) => ({ ...v, ids: countOf(v.ids || []) }),
+    [MuseHelper.ASSISTANT_KEY]: (v) => ({ chars: v.length }),
+    [MuseHelper.UPDATER_KEY]: (v) => ({ ...v, folder: !!v.folder }),
+    [MuseHelper.UPDATE_BACKUP_KEY]: ({ data, ...rest }) => ({ ...rest, count: countOf(data || {}) }),
+  };
+  for (const k of [MuseHelper.DRAFT_HISTORY_KEY, MuseHelper.BOOKMARKS_KEY, MuseHelper.SNIPPETS_KEY, MuseHelper.PROMPTS_KEY, MuseHelper.THREAD_NAMES_KEY,
+    MuseHelper.MUTED_CHATS_KEY, MuseHelper.PALETTE_RECENT_KEY, MuseHelper.NOTIFIED_KEY]) SUMMARIES[k] = (v) => ({ count: countOf(v) });
+  const FEED_IMG = MuseHelper.FEED_IMG_PREFIX;
+  function maskValue(v) {
+    if (typeof v === 'string') return v.startsWith(FEED_IMG) ? `${FEED_IMG}<id>` : v.length > 300 ? `(${v.length}文字)` : maskIds(v);
+    if (Array.isArray(v)) return v.map(maskValue);
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [maskIds(k), maskValue(x)]));
+    return v;
+  }
+  async function storageSummary() {
+    const out = {};
+    let images = 0; // フィードのブックマークの画像(キーに記事の ID が入る)
+    for (const [k, v] of Object.entries(await chrome.storage.local.get(null))) {
+      if (k.startsWith(FEED_IMG)) { images++; continue; }
+      try { out[k] = v != null && SUMMARIES[k] ? SUMMARIES[k](v) : maskValue(v); } catch (e) { out[k] = '(形が違うため省略)'; }
+    }
+    if (images) out[`${FEED_IMG}*`] = { count: images };
+    return out;
   }
 
   const DEV_ACTIONS = [
@@ -1449,7 +1506,7 @@
       const r = await devCall('refreshUsage');
       return { message: r.ok ? `取得しました(${r.lastFetchAt})` : `取得できませんでした: ${r.reason || r.lastError}` };
     }],
-    ['storage', '保存データをコピー', '拡張機能が保存しているデータ(下書きの本文は文字数だけ)', async () => JSON.stringify(await storageSummary(), null, 2)],
+    ['storage', '保存データをコピー', '拡張機能が保存しているデータの概要をコピーします(下書き・ブックマーク・定型文などの中身や会話の名前は含めず、件数や文字数だけにします)', async () => JSON.stringify(await storageSummary(), null, 2)],
   ];
   // 「画面の構造をコピー」の対象(devtools-main.js の dom() の target。queries はクエリ一覧、selector は入力した CSS セレクター)
   const DOM_TARGETS = [
@@ -1472,7 +1529,7 @@
         caption.textContent = result.message;
       } else {
         const text = typeof result === 'string' ? result : JSON.stringify(result, null, 2);
-        const ok = await copyText(text);
+        const ok = await MuseHelper.copyText(text);
         caption.textContent = ok ? `コピーしました(${text.split('\n').length} 行)` : 'コピーできませんでした';
       }
     } catch (e) {
@@ -1561,14 +1618,14 @@
       selWrap.style.display = target.value === 'selector' ? '' : 'none';
       if (target.value === 'selector') selInput.focus();
     });
-    const runDom = () => runDevAction(domRow, domSub, () => {
+    const runDom = () => runDevAction(domRow, domSub, async () => {
       if (target.value === 'queries') return devCall('queries');
-      if (target.value === 'selector') {
-        const q = selInput.value.trim();
-        if (!q) throw new Error('CSS セレクターを入力してください');
-        return devCall('dom', q);
-      }
-      return devCall('dom', target.value);
+      const custom = target.value === 'selector', q = custom ? selInput.value.trim() : target.value;
+      if (!q) throw new Error('CSS セレクターを入力してください');
+      const r = await devCall('dom', q);
+      if (!String(r).startsWith('(見つかりませんでした')) return r;
+      // その部分が画面にないときは、クリップボードを上書きせずに知らせる
+      return { message: target.value === 'settings' ? '見つかりませんでした。Muse の設定画面を開いてから、もう一度押してください' : '今の画面には見つかりませんでした' };
     });
     copyBtn.addEventListener('click', runDom);
     selInput.addEventListener('keydown', (e) => {
@@ -2157,5 +2214,6 @@
       }
     });
   } catch (e) {}
+  MuseHelper.everyTick(refreshPanes);
   inject();
 })();

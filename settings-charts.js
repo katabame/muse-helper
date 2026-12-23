@@ -466,7 +466,7 @@
       .filter((w) => Array.isArray(w.pts) && w.pts.length).sort((a, b) => b.start - a.start);
     const cur = current != null ? list.find((w) => Math.abs(w.start - current) < 60000) : null;
     if (!list.length) {
-      box.appendChild(el('div', 'text-caption-1 text-text-secondary', 'まだ記録がありません。使用率を読むたびに、週ごとにまとめて記録します。'));
+      box.appendChild(el('div', 'text-caption-1 text-text-secondary', 'まだ記録がありません。使用率を読み取るたびに、週ごとにまとめて記録します。'));
       return;
     }
     const md = (t) => { const d = new Date(t); return `${d.getMonth() + 1}/${d.getDate()}`; };

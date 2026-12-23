@@ -64,10 +64,9 @@ MuseHelper.feature('palette', () => {
   const el = M.el;
   const panel = () => document.getElementById(ID);
   const oneLine = (t) => String(t || '').replace(/\s+/g, ' ').trim();
-  const MAIN = 'メインチャット'; // トップ(/)の会話。サイドバーでもこの名前
-  const mainChat = () => MAIN;
+  const MAIN = M.MAIN_CHAT;
   function chatName(path) {
-    if (path === '/' || path === '') return mainChat();
+    if (path === '/' || path === '') return MAIN;
     return names[path] ? M.threadDisplayName(names[path]) : `会話 ${path.split('/').pop().slice(0, 8)}…`;
   }
   const here = (path) => (path || '/') === (location.pathname || '/');
@@ -91,7 +90,7 @@ MuseHelper.feature('palette', () => {
       const time = oneLine((r.querySelector('span.text-caption-1') || {}).textContent);
       out.push({ kind: 'chat', key: `chat:${path || 'row:' + name}`, title: name, sub: path && here(path) ? '開いている会話' : time, path, row: r });
     }
-    if (!seen.has('/')) out.push({ kind: 'chat', key: 'chat:/', title: mainChat(), sub: here('/') ? '開いている会話' : '', path: '/' });
+    if (!seen.has('/')) out.push({ kind: 'chat', key: 'chat:/', title: MAIN, sub: here('/') ? '開いている会話' : '', path: '/' });
     seen.add('/');
     for (const p of Object.keys(names).reverse()) {
       if (seen.has(p) || !M.isThreadPath(p)) continue;

@@ -39,7 +39,7 @@ MuseHelper.feature('snippets', () => {
   function open() {
     const t = M.composerInput();
     if (!t) return;
-    if (picker()) return close();
+    if (picker()) return close(true);
     target = { t, start: t.selectionStart, end: t.selectionEnd };
     const p = document.createElement('div');
     p.id = PICK;
@@ -150,7 +150,8 @@ MuseHelper.feature('snippets', () => {
     const vars = { 日付: `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`, 時刻: clock, 曜日: WD[d.getDay()], 選択中の文字: selected, クリップボード: '' };
     let note = '';
     if (src.includes('{クリップボード}')) {
-      try { vars.クリップボード = await navigator.clipboard.readText(); } catch (e) { note = 'クリップボードを読めませんでした(ブラウザの許可が必要です)'; }
+      // 入力欄の改行は \n だけなので、そろえておく(そろえないと {カーソル} の位置がずれる)
+      try { vars.クリップボード = (await navigator.clipboard.readText()).replace(/\r\n?/g, '\n'); } catch (e) { note = 'クリップボードを読み取れませんでした(ブラウザの許可が必要です)'; }
     }
     let text = src.replace(/\{(日付|時刻|曜日|選択中の文字|クリップボード)\}/g, (_, k) => vars[k]);
     const cursor = text.indexOf('{カーソル}');

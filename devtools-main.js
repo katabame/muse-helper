@@ -39,9 +39,10 @@
 
   // ---------- 画面の構造 ----------
   const TARGETS = {
-    settings: () => [...document.querySelectorAll('[role="dialog"]')].pop() || null,
+    // Muse の設定画面(目印は titlebar.js が付ける。なければ最後に開いたダイアログ)。Muse Helper のウィンドウは除く
+    settings: () => document.querySelector('[role="dialog"][data-mh-settings]') || [...document.querySelectorAll('[role="dialog"]:not([id^="muse-helper-"])')].pop() || null,
     composer: () => {
-      const t = [...document.querySelectorAll('textarea')].find((x) => !x.closest('[role="dialog"]') && x.getClientRects().length);
+      const t = [...document.querySelectorAll('textarea')].find((x) => !x.closest('[role="dialog"], [id^="muse-helper-"]') && x.getClientRects().length);
       let r = t;
       for (let i = 0; r && i < 7 && r.parentElement && r.parentElement !== document.body; i++) r = r.parentElement;
       return r || null;

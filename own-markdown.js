@@ -20,12 +20,6 @@ MuseHelper.feature('own-markdown', () => {
   const render = M.markdown.render; // 描き方は markdown-render.js
 
   // ---------- 自分のメッセージに当てる ----------
-  const isUser = (el) => {
-    const role = (el.getAttribute('data-message-role') || '').toLowerCase();
-    const side = (el.getAttribute('data-message-side') || '').toLowerCase();
-    return role === 'user' || side === 'right' || side === 'end';
-  };
-
   function restore(p) {
     if (p.__mhMd) { p.__mhMd.remove(); p.__mhMd = null; }
     p.__mhMdSrc = undefined;
@@ -44,31 +38,35 @@ MuseHelper.feature('own-markdown', () => {
       document.querySelectorAll(`[${SRC}]`).forEach(restore);
       return;
     }
-    for (const msg of document.querySelectorAll('[data-message-id]')) {
-      if (!isUser(msg)) continue;
-      for (const p of msg.querySelectorAll('.hatch-chat-groupable-bubble > p')) {
-        const src = p.textContent;
-        if (p.__mhMdSrc === src && (p.__mhMd ? p.__mhMd.isConnected : true)) continue;
-        restore(p);
-        p.__mhMdSrc = src;
-        let frag = null;
-        try { frag = render(src); } catch (e) { frag = null; }
-        if (!frag) continue; // 書式がない: Muse の表示のまま
-        const box = M.markdown.container(frag, { own: true }); // Muse の返信と同じ形・クラス(markdown-render.js)
-        box.classList.add(OWN_BOX);
-        box.__mhSrcP = p;
-        p.__mhMd = box;
-        p.setAttribute(SRC, '');
-        p.setAttribute('aria-hidden', 'true'); // 検索・本文の読み取り(M.messageText)は表示している方を読む
-        p.after(box);
-      }
+    for (const msg of document.querySelectorAll('[data-message-id]')) if (M.isUserMessage(msg)) apply(msg);
+  }
+  function apply(msg) {
+    for (const p of msg.querySelectorAll('.hatch-chat-groupable-bubble > p')) {
+      const src = p.textContent;
+      if (p.__mhMdSrc === src && (p.__mhMd ? p.__mhMd.isConnected : true)) continue;
+      restore(p);
+      p.__mhMdSrc = src;
+      let frag = null;
+      try { frag = render(src); } catch (e) { frag = null; }
+      if (!frag) continue; // 書式がない: Muse の表示のまま
+      const box = M.markdown.container(frag, { own: true }); // Muse の返信と同じ形・クラス(markdown-render.js)
+      box.classList.add(OWN_BOX);
+      box.__mhSrcP = p;
+      p.__mhMd = box;
+      p.setAttribute(SRC, '');
+      p.setAttribute('aria-hidden', 'true'); // 検索・本文の読み取り(M.messageText)は表示している方を読む
+      p.after(box);
     }
   }
 
-  let timer = 0;
-  new MutationObserver(() => {
-    clearTimeout(timer);
-    timer = setTimeout(() => { if (M.alive()) run(); }, 120);
+  // 画面から離れていて空の箱(M.BOX)になっていたメッセージの中身を、Muse が描き直したか
+  const redrawn = (m) => m.removedNodes.length && m.target.parentElement && m.target.parentElement.hasAttribute('data-message-id')
+    && [...m.removedNodes].some((n) => n.nodeType === 1 && n.matches('div:empty[style^="height"]'));
+  const later = M.settled(() => { if (M.alive()) run(); }, 120, 600);
+  new MutationObserver((list) => {
+    // 描き直されたメッセージには、落ち着くのを待たずに描画の前に当てる(記号のままの文章が一瞬見えたり、高さが変わって位置がずれたりしないように)
+    if (enabled && M.alive()) for (const m of list) if (redrawn(m) && M.isUserMessage(m.target.parentElement)) apply(m.target.parentElement);
+    later();
   }).observe(document.documentElement, { childList: true, subtree: true, characterData: true });
 
   try {

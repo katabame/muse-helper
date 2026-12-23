@@ -11,17 +11,11 @@ MuseHelper.feature('counter', () => {
   let input = null, counter = null, lastValue = null, lastLayout = '';
   const LIFTED = 'data-mh-lifted'; // 持ち上げた候補の一覧の目印
 
-  // Muse のコマンドの候補: 入力欄の外側(anchor)の子で、最初の文字が「/」で始まるもの
-  const isSlashMenu = (c) => {
-    if (c === counter || c.id.startsWith('muse-helper')) return false;
-    const first = c.querySelector('span');
-    return !!first && first.textContent.trim().startsWith('/');
-  };
   function liftMenu(anchor) {
     const shown = counter && counter.parentElement === anchor && counter.style.display !== 'none';
     const gap = shown ? `${counter.offsetHeight + 12}px` : '';
     for (const c of anchor.children) {
-      const want = shown && isSlashMenu(c) ? gap : '';
+      const want = shown && MuseHelper.isSlashMenu(c) ? gap : '';
       if (want) {
         if (c.style.getPropertyValue('margin-bottom') !== want) c.style.setProperty('margin-bottom', want, 'important');
         c.setAttribute(LIFTED, '');

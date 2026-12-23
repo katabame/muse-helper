@@ -2,8 +2,10 @@
 // - 開き方: コマンドパレットの「この会話を Markdown で書き出す」/ 設定画面の「書き出し」
 // - 範囲: 会話の最初まで読み込む(既定)か、今画面に読み込まれている分だけか。最初まで読み込むときは、会話の一覧を一番上まで
 //   スクロールして Muse に過去のメッセージを読み込ませ、6秒続けて増えなくなったら終わりとみなす(ブックマークの移動と同じやり方)。
-//   読み込み終わったら、スクロールの位置を元に戻す
-// - 本文: copy-markdown と同じく markdown-main.js(MAIN world)から元の文章を受け取る。受け取れなければ画面の文字を使う。
+//   読み込み終わったら、スクロールの位置を元に戻す。中止したとき・3分で終わらなかったときは、途中までであることを知らせて書き出す。
+//   途中でほかの会話へ移ったら、違う会話が混ざらないように書き出しをやめる
+// - 本文: copy-markdown と同じく markdown-main.js(MAIN world)から元の文章を受け取る。受け取れなければ画面の文字を使う
+//   (画面から離れていて描かれていないメッセージなら、代わりに置かれている元の文章)。
 //   Muse の部品を埋め込む印([[hatch_widget:…]])は短い注記にする。
 //   発言の区切りは見出しではなく、区切り線と「**自分** — 2026/11/24 14:02」の行(返信の中の見出しとぶつからないように)
 // - 書き出し: 「ファイルに保存」(会話名-日付.md)と「コピー」
@@ -13,6 +15,7 @@ MuseHelper.feature('export', () => {
   const ID = 'muse-helper-export';
   const STILL_STEPS = 12; // 0.5秒ごとに確かめ、この回数続けて増えなければ最初まで読み込んだとみなす
   const LIMIT = 3 * 60 * 1000;
+  const CHUNK = 25; // 元の文章を一度に受け取る件数(まとめて頼むと、長い会話では時間切れになって画面の文字になるため)
 
   const style = document.createElement('style');
   style.textContent = `
@@ -34,6 +37,7 @@ MuseHelper.feature('export', () => {
     #${ID} .ex-btn:hover { background: rgba(128,128,128,.26); }
     #${ID} .ex-btn.primary { color: #fff; background: #2a78d6; }
     #${ID} .ex-btn.primary:hover { background: #1f66bd; }
+    #${ID} .ex-note { margin-top: 10px; padding: 7px 10px; font-size: 12px; background: rgba(201,133,0,.14); border-radius: 8px; }
     #${ID} .ex-status { flex: 1; min-width: 12em; font-size: 12px; opacity: .75; }
     #${ID} textarea { box-sizing: border-box; width: 100%; flex: 1;
       /* 低い(横長の)ウィンドウでも下のボタンが隠れないように、高さに合わせて縮める */
@@ -46,45 +50,36 @@ MuseHelper.feature('export', () => {
   const panel = () => document.getElementById(ID);
   const stamp = M.mdStamp;
 
-  // 開いている会話の名前(メインの会話は「メインチャット」。分からなければタブの名前)
-  function chatName() {
-    if (location.pathname === '/' || location.pathname === '') return 'メインチャット';
-    // 上のバーの会話名のボタン(サイドバーを閉じていても出ている)→ サイドバーの開いている行 → タブの名前
-    const top = document.querySelector('[data-testid="hatch-chat-switcher-trigger"]');
-    // 読み上げ用の見えない文字(「チャットとサイドチャットを開く」)は除き、見えている名前の部分だけ
-    const label = top && [...top.querySelectorAll('span')].find((x) => !x.children.length && !x.closest('.sr-only') && x.textContent.trim());
-    const name = label && label.textContent.replace(/\s+/g, ' ').trim();
-    if (name && name !== 'チャット') return name;
-    const cur = document.querySelector('[data-testid="hatch-thread-row"][aria-current="page"]');
-    return (cur && M.threadRowName(cur)) || M.chatTitle() || '会話';
-  }
   // 書き出せる画面か(チャットの画面で、メッセージがある)
   const available = () => !!document.querySelector('[data-hatch-shell-composer-layer]') && M.messages().length > 0;
 
   // ---------- 過去のメッセージの読み込み ----------
+  // 結果: 'done'(最初まで読み込んだ)/ 'cancel'(中止した)/ 'limit'(時間切れ)/ 'moved'(ほかの会話へ移った)
   let loading = null; // { cancel }
-  function loadAll(onProgress) {
+  function loadAll(path, onProgress) {
     return new Promise((resolve) => {
       const first = document.querySelector('[data-message-id]');
       const s = first && M.scrollerOf(first);
-      if (!s) return resolve(true);
+      if (!s) return resolve('done');
       const keep = s.scrollTop; // 下から積む並びなので、上に足されても同じ値で同じ位置に戻る
       let count = document.querySelectorAll('[data-message-id]').length, still = 0;
       const until = Date.now() + LIMIT;
       let timer = 0;
-      const finish = (done) => {
+      const finish = (how) => {
         clearTimeout(timer);
         loading = null;
-        s.scrollTop = keep;
-        resolve(done);
+        if (how !== 'moved') s.scrollTop = keep;
+        resolve(how);
       };
-      loading = { cancel: () => finish(false) };
+      loading = { cancel: () => finish('cancel') };
       const step = () => {
         if (!loading) return;
+        if (location.pathname !== path) return finish('moved');
         const n = document.querySelectorAll('[data-message-id]').length;
         if (n > count) { count = n; still = 0; } else still++;
         onProgress(n);
-        if (still >= STILL_STEPS || Date.now() > until) return finish(true);
+        if (still >= STILL_STEPS) return finish('done');
+        if (Date.now() > until) return finish('limit');
         // 一番上へ(すでに一番上なら少し戻して、次の回にもう一度上へ動かす)
         const before = s.scrollTop;
         s.scrollTop = -s.scrollHeight;
@@ -96,16 +91,20 @@ MuseHelper.feature('export', () => {
   }
 
   // ---------- Markdown にする ----------
-  async function build() {
+  // 途中でほかの会話へ移ったら null
+  async function build(path, name) {
     const list = M.messages();
-    const texts = await Promise.all(list.map(async (m) => {
-      let t = await M.requestMarkdown(m.id);
-      if (t == null || !t.trim()) t = M.messageText(m.el, true).replace(/^\S{0,20}メッセージ[:：]\s*/, '');
-      return t;
-    }));
+    const texts = [];
+    for (let i = 0; i < list.length; i += CHUNK) {
+      if (location.pathname !== path) return null;
+      texts.push(...await Promise.all(list.slice(i, i + CHUNK).map(async (m) => {
+        const t = await M.requestMarkdown(m.id);
+        return t && t.trim() ? t : M.farText(m.el) || M.messageText(m.el, true);
+      })));
+    }
     const other = M.otherName();
     const times = list.map((m) => m.at).filter((t) => t != null);
-    const out = [`# ${chatName()}`, ''];
+    const out = [`# ${name}`, ''];
     out.push(`- 書き出し日時: ${stamp(Date.now())}`);
     if (other && other !== '相手') out.push(`- 相手: ${other}`);
     out.push(`- メッセージ: ${list.length}件${times.length ? `(${stamp(Math.min(...times))} 〜 ${stamp(Math.max(...times))})` : ''}`);
@@ -122,12 +121,13 @@ MuseHelper.feature('export', () => {
   function open() {
     if (!M.alive()) return;
     close();
+    const path = location.pathname, name = M.chatName() || '会話'; // 書き出す会話
     const p = el('div');
     p.id = ID;
     p.lang = 'ja';
     p.setAttribute('role', 'dialog');
     p.setAttribute('aria-label', '会話を Markdown で書き出す');
-    p.appendChild(M.titleBar(`「${chatName()}」を Markdown で書き出す`, close));
+    p.appendChild(M.titleBar(`「${name}」を Markdown で書き出す`, close));
     document.body.appendChild(p);
 
     if (!available()) {
@@ -159,7 +159,9 @@ MuseHelper.feature('export', () => {
     p.append(all, now, bar);
     start.focus({ preventScroll: true });
 
+    const moved = () => { status.textContent = 'ほかの会話に移ったので、書き出しをやめました。書き出す会話を開いてから、もう一度お試しください。'; };
     start.addEventListener('click', async () => {
+      if (location.pathname !== path) return open(); // 開いたままほかの会話へ移っていたら、その会話で選び直してもらう
       const full = all.querySelector('input').checked;
       all.remove();
       now.remove();
@@ -170,19 +172,23 @@ MuseHelper.feature('export', () => {
         cancel.addEventListener('click', () => { if (loading) loading.cancel(); });
         bar.insertBefore(cancel, status);
         status.textContent = '過去のメッセージを読み込んでいます…';
-        const done = await loadAll((k) => { status.textContent = `過去のメッセージを読み込んでいます…(${k}件)`; });
+        const how = await loadAll(path, (k) => { status.textContent = `過去のメッセージを読み込んでいます…(${k}件)`; });
         cancel.remove();
-        if (!panel()) return;
-        status.textContent = done ? '' : '読み込みを中止しました。';
+        if (panel() !== p) return;
+        if (how === 'moved') return moved();
+        if (how !== 'done') {
+          p.insertBefore(el('div', 'ex-note', `途中までの書き出しです。${how === 'limit' ? '3分で最初まで読み込めなかった' : '読み込みを中止した'}ため、これより前のメッセージは入っていません。`), bar);
+        }
       }
-      status.textContent += '書き出しています…';
-      const { md, count } = await build();
-      if (!panel() || panel() !== p) return;
-      showResult(p, bar, status, md, count);
+      status.textContent = '書き出しています…';
+      const r = await build(path, name);
+      if (panel() !== p) return;
+      if (!r) return moved();
+      showResult(p, bar, status, r.md, r.count, name);
     });
   }
 
-  function showResult(p, bar, status, md, count) {
+  function showResult(p, bar, status, md, count, name) {
     const area = el('textarea');
     area.readOnly = true;
     area.value = md;
@@ -195,7 +201,7 @@ MuseHelper.feature('export', () => {
     bar.insertBefore(copy, status);
     bar.insertBefore(save, copy);
     status.textContent = `${count}件のメッセージを書き出しました(${md.length.toLocaleString()}文字)`;
-    const file = `${chatName().replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 60).trim() || '会話'}-${M.dayKey(Date.now())}.md`;
+    const file = `${name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').slice(0, 60).trim() || '会話'}-${M.dayKey(Date.now())}.md`;
     save.addEventListener('click', () => {
       M.saveMarkdown(file, md);
       status.textContent = `${file} を保存しました`;

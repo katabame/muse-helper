@@ -53,7 +53,8 @@ muse.ai(Muse のデスクトップ Web 版)向けの Chrome 拡張機能(Manifes
   - `FEATURES` の名前(「Markdownとしてコピー」など)はほかの場所と揃えている用語なので、校正の案でも変えない。
 - 設定画面の項目(「定型文」などの見出し1つ)を足すときは、`settings.js` の `SECTIONS`(名前・説明・作る関数)と `GROUPS`(一覧のどのまとまりに並べるか)に足す。設定画面の「Muse Helper」のページには項目の一覧だけが出て、各項目は別のウィンドウ(Muse Helper のパネル)で開く。中身の表示の更新は `syncPane` の各 `sync…` が行うので、どの `sync…` も、自分の項目の要素がないウィンドウでは何もしないようにする。
 - 左のアイコンの列(`dock.js`)にボタンを足すときは、マウスを乗せたときのアニメーション(`ANIMS` と、回す中心の `ORIGINS`)も足す。動き終わったときに元と同じ形になるようにする(回すなら、同じ形に見える角度まで)。
-- 保存するキー(`muse…`)を足したら、`common.js` のバックアップの `VOLATILE`(使っているうちに変わるデータ)と `LABELS`(バックアップの画面に出す名前)にも入れるかを決める。入れないと、更新のあとに「更新前に戻す」かを聞かれたり、「そのほかの設定」にまとめられたりする。
+- 保存するキー(`muse…`)を足したら、`common.js` のバックアップの `VOLATILE`(使っているうちに変わるデータ)と `LABELS`(バックアップの画面に出す名前)にも入れるかを決める。入れないと、更新のあとに「更新前に戻す」かを聞かれたり、「そのほかの設定」にまとめられたりする。文章・名前・ID が入るキーなら、`settings.js` の `SUMMARIES`(「保存データをコピー」「診断情報をコピー」で、件数や文字数だけにするもの)にも足す。
+- メッセージの本文を読むときは、`common.js` の `M.messageText`・`M.messageWalker`・`M.farText` を使う。Muse は、画面から上下に 1000px より離れたメッセージの中身を描かず、空の箱(`M.BOX`)と見えない文字(`M.FAR`。画像やカードだけのメッセージにはない)に置き換えるため。描かれていないかどうかは `M.isBoxed` で見分ける。メッセージの要素の高さを変えるもの(中に足す表示・拡大・折りたたみなど)は、箱になっても高さが同じになるようにする(例: `timestamps.js` の `onBoxed`、`layout.js`)。
 - Muse のダイアログを動かせる・たためるようにするときは、`titlebar.js` の `M.titleBar` と `M.freeDialog` を使う(例: `muse-dialogs.js`)。ダイアログの中で開く一覧(選択肢など)がダイアログの裏に隠れないよう、`titlebar.js` の z-index の対象にも入っているかを確かめる。
 - 動作の確認は Claude in Chrome で muse.ai を開いて行う。デベロッパーモードがオンなので、ファイルを保存すると拡張機能と muse.ai のタブが数秒で自動で読み込み直される。
 - 確認のときは、メッセージの送信・設定の変更・ファイルの保存など、利用者のデータが変わる操作はしない(必要なら先に聞く)。
@@ -67,7 +68,7 @@ muse.ai(Muse のデスクトップ Web 版)向けの Chrome 拡張機能(Manifes
 
 muse.ai を開き、次を確かめて、結果を表にして報告する(データが変わる操作はしない)。
 
-- 会話(`/`): 拡張機能が頼る要素(`[data-message-id]`・`[data-message-role]`・`.group/msg`・`.hatch-chat-groupable-bubble`・`button[aria-label="その他のオプション"]` など)があるか。時刻・ブックマークのボタン・ミニマップ・「その他」ボタンの位置・「その他」メニューの「Markdownとしてコピー」。
+- 会話(`/`): 拡張機能が頼る要素(`[data-message-id]`・`[data-message-role]`・`.group/msg`・`.hatch-chat-groupable-bubble`・`button[aria-label="その他のオプション"]`・画面から離れたメッセージの空の箱(`M.BOX`)と `[data-message-search-surrogate]` など)があるか。時刻・ブックマークのボタン・ミニマップ・「その他」ボタンの位置・「その他」メニューの「Markdownとしてコピー」。
 - 左のアイコンの列の Muse Helper のボタン、会話の一覧の★の件数。
 - 入力欄: スラッシュコマンドの一覧・Markdown のプレビュー(上の入れ方で)。
 - Markdown の見た目: Muse の返信の Markdown が、今も `.prose` > `.ur-sm` の中に、`markdown-render.js` の先頭に写したのと同じクラス(`BUBBLE_CLS`・`PROSE_CLS`・`ROOT_CLS`・`.hatch-md-code`・`.ur-sm-table`・`.ur-sm-task` など)で描かれているか。自分のメッセージの Markdown 表示とプレビューが、Muse の返信と同じ見た目か(見出し・リスト・引用・コードブロック・表)。違っていたら、Markdown を含む返信を探して(なければ、利用者に聞いてからサンプルを頼むメッセージを送る)クラスを写し直す。

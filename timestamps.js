@@ -187,6 +187,21 @@
     span.title = full(t) + (resp ? `(${resp})` : '');
   }
 
+  // Muse は、画面から離れたメッセージの中身を、離れるときに測った高さの空の箱に替える(近づくと元に戻る)。測ったときにラベルが
+  // 付いていれば、箱にはラベルの分も入っているので、箱のときにもラベルを出すと二重になり、会話の高さや移動した先の位置がずれる。
+  // そこで、そのラベルには data-in-box を付け、箱のときは隠す(CSS は common.js)。会話を開いてすぐに箱になったものは、
+  // ラベルが付く前に測られているので、箱のときも出しておく。
+  // 会話を移って戻ると要素は新しくなるが、測った高さは Muse が覚えているので、どちらだったかも ID で覚えておく
+  const BOX = ':scope > div > div:empty:only-child[style^="height"]'; // common.js の BOX と同じ
+  const inBox = new Set(); // 箱の高さにラベルの分も入っているメッセージの ID
+  const labelOf = (el) => el.querySelector(':scope > .' + CLS);
+  // メッセージが箱に替わった直後(描画の前)に呼ぶ。測ったのはその直前なので、今ラベルがあれば、その分も入っている
+  function onBoxed(el) {
+    const label = labelOf(el), id = el.getAttribute('data-message-id');
+    if (label) inBox.add(id); else inBox.delete(id);
+    if (label) label.setAttribute('data-in-box', '');
+  }
+
   // ラベル内の文字の span(古い形式のラベルなら作り直す)
   function textSpan(label) {
     let span = label.firstElementChild;
@@ -207,6 +222,7 @@
         const t = findCreatedAt(el);
         if (!t) return;
         decorate(el, t, prev, keep);
+        if (el.querySelector(BOX)) labelOf(el).toggleAttribute('data-in-box', inBox.has(el.getAttribute('data-message-id')));
         prev = { t, user: isUser(el) };
       } catch (e) {}
     });
@@ -214,10 +230,19 @@
     document.querySelectorAll('.' + SEP_CLS).forEach((sep) => { if (!keep.has(sep)) sep.remove(); });
   }
 
-  let timer;
-  new MutationObserver(() => {
-    clearTimeout(timer);
-    timer = setTimeout(scan, 200);
+  // 画面の変化が 0.2 秒止まったら付け直す。返信が書き込まれている間のように変化が続くときも、1秒ごとには付ける
+  // (common.js の settled と同じ。MAIN world からは使えない)
+  let timer = 0, since = 0;
+  new MutationObserver((list) => {
+    for (const m of list) {
+      if (!m.addedNodes.length) continue;
+      const el = [m.target, m.target.parentElement].find((x) => x && x.hasAttribute('data-message-id'));
+      const box = el && el.querySelector(BOX);
+      if (box && [...m.addedNodes].some((n) => n.contains(box))) onBoxed(el);
+    }
+    const now = Date.now();
+    if (timer) clearTimeout(timer); else since = now;
+    timer = setTimeout(() => { timer = 0; scan(); }, Math.max(0, Math.min(200, since + 1000 - now)));
   }).observe(document.documentElement, { childList: true, subtree: true });
   // 表示形式が切り替わったら即座に描き直す
   new MutationObserver(scan).observe(document.documentElement, { attributes: true, attributeFilter: [FMT_ATTR, MODE_ATTR, SEP_ATTR, RESP_ATTR] });

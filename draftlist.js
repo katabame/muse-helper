@@ -9,7 +9,7 @@ MuseHelper.feature('draftlist', () => {
   const FONT = M.FONT;
 
   let names = {}; // { [会話のパス]: サイドバーでの名前 }(bookmarks.js が覚えたもの)
-  let titles = {}; // { [会話のパス]: ブックマークを保存したときのタブの名前 }
+  let titles = {}; // { [会話のパス]: ブックマークを保存したときの会話の名前 }
   let query = '';
   const openHistory = new Set(); // 「以前の下書き」を開いている会話
 
@@ -48,9 +48,9 @@ MuseHelper.feature('draftlist', () => {
 
   function chatName(path) {
     if (path === location.pathname) return 'この会話';
+    if (path === '/' || path === '') return M.MAIN_CHAT;
     if (names[path]) return M.threadDisplayName(names[path]);
     if (titles[path]) return titles[path];
-    if (path === '/' || path === '') return 'チャット(トップ)';
     return `会話 ${path.split('/').pop().slice(0, 8)}…`;
   }
 
@@ -158,7 +158,7 @@ MuseHelper.feature('draftlist', () => {
   try {
     chrome.storage.local.get([M.THREAD_NAMES_KEY, M.BOOKMARKS_KEY], (v) => {
       names = (v && v[M.THREAD_NAMES_KEY]) || {};
-      for (const b of Object.values((v && v[M.BOOKMARKS_KEY]) || {})) if (b && b.path && b.title) titles[b.path] = b.title;
+      for (const b of Object.values((v && v[M.BOOKMARKS_KEY]) || {})) if (b && b.path && M.titleName(b.title)) titles[b.path] = M.titleName(b.title);
     });
     chrome.storage.onChanged.addListener((changes, area) => {
       if (area !== 'local') return;
