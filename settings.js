@@ -370,7 +370,7 @@
     drafts: { title: '下書き', sub: '自動保存・一覧・削除', build: buildDraftsSection },
     prompts: { title: '送信履歴', sub: '送信したプロンプトの記録と消去', build: buildPromptsSection },
     backup: { title: 'バックアップ', sub: 'ファイルへの書き出しと読み込み・更新前のバックアップ', build: buildBackupSection },
-    update: { title: 'アップデート', sub: 'バージョンの確認と更新・自動更新のフォルダ・この版の変更点', build: buildUpdateSection },
+    update: { title: 'アップデート', sub: `バージョンの確認と更新・${MuseHelper.FIREFOX ? '' : '自動更新のフォルダ・'}この版の変更点`, build: buildUpdateSection },
     advanced: { title: '上級者向け', sub: '確認の間隔・リリースチャンネル・機能ごとのオン/オフ', build: buildAdvancedSection },
     dev: { title: '開発者向け', sub: 'デベロッパーモード・調査用のツール', build: buildDevSection },
   };
@@ -1300,7 +1300,7 @@
         chrome.runtime.sendMessage({ type: 'museNotify', id: 'test', force: true, title: 'Muse Helper のテスト通知',
           message: '使用率の通知はこのように表示されます。' }, (res) => {
           void chrome.runtime.lastError;
-          sub.textContent = res && res.shown ? '送りました。表示されない場合は OS の通知設定で Chrome を許可してください'
+          sub.textContent = res && res.shown ? `送りました。表示されない場合は OS の通知設定で ${MuseHelper.FIREFOX ? 'Firefox' : 'Chrome'} を許可してください`
             : `送れませんでした${res && res.reason ? `: ${res.reason}` : ''}`;
         });
       } catch (e) {
@@ -1919,8 +1919,8 @@
     }
     // フォルダから読み込んだ拡張機能なら「更新」(自動更新のフォルダが未設定なら、更新の画面で選んでもらう)。
     // zip のダウンロードは、フォルダが未設定のときも別の方法として残す(git で管理しているフォルダなど)
-    const auto = !!(updater && updater.folder && u && u.unpacked);
-    const canAuto = !!(u && u.unpacked);
+    const auto = !!(updater && updater.folder && MuseHelper.canPickFolder(u));
+    const canAuto = MuseHelper.canPickFolder(u);
     link.style.display = has && !disk && !auto ? '' : 'none';
     linkDivider.style.display = has && !disk && !auto ? '' : 'none';
     const autoRow = pane.querySelector('.muse-helper-upd-auto');
@@ -1937,7 +1937,7 @@
     // 自動更新のフォルダ(フォルダから読み込んだ拡張機能のときだけ)
     const folderRow = pane.querySelector('.muse-helper-upd-folder');
     if (folderRow) {
-      const show = !!(u && u.unpacked);
+      const show = MuseHelper.canPickFolder(u);
       folderRow.style.display = show ? '' : 'none';
       pane.querySelector('.muse-helper-upd-folder-divider').style.display = show ? '' : 'none';
       const set = !!(updater && updater.folder);

@@ -4,6 +4,8 @@ globalThis.MuseHelper = (() => {
   const REPO = 'katabame/muse-helper';
   const ASSISTANT_KEY = 'museAssistantName'; // Muse のアシスタントの名前(content.js が画面から覚える)
   let assistant = '';
+  let FIREFOX = false;
+  try { FIREFOX = chrome.runtime.getURL('').startsWith('moz-extension:'); } catch (e) {}
   try {
     chrome.storage.local.get(ASSISTANT_KEY, (v) => { assistant = (v && v[ASSISTANT_KEY]) || ''; });
     chrome.storage.onChanged.addListener((changes, area) => {
@@ -858,6 +860,9 @@ globalThis.MuseHelper = (() => {
       try { return !!(chrome.runtime && chrome.runtime.id); } catch (e) { return false; }
     },
 
+    FIREFOX,
+    // フォルダを選んで自動更新できるか(フォルダから読み込んだ拡張機能のとき。Firefox にはフォルダを選ぶ showDirectoryPicker がない)
+    canPickFolder: (u) => !!(u && u.unpacked && !FIREFOX),
     // フォルダのファイルが今動いているものより新しいか(再読み込みすれば反映できる)
     diskNewer(u) {
       return !!(u && u.unpacked && u.disk && (u.rebuilt || this.isNewer(u.disk, this.version())));

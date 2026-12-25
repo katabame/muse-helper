@@ -270,9 +270,9 @@
   const ago = MuseHelper.ago;
 
   // 新しい版を自動更新(updater.html)で入れられるか(フォルダから読み込んだ拡張機能で、フォルダを設定してある)
-  const autoUpdate = () => !!(updater && updater.folder && update && update.unpacked);
+  const autoUpdate = () => !!(updater && updater.folder && MuseHelper.canPickFolder(update));
   // 自動更新のウィンドウで更新できるか(フォルダが未設定でも、そこで選んでもらえば更新できる)
-  const canAutoUpdate = () => !!(update && update.unpacked);
+  const canAutoUpdate = () => MuseHelper.canPickFolder(update);
 
   function renderUpdate() {
     const cur = MuseHelper.version();
@@ -554,6 +554,19 @@
       orphanBusy = false;
     }
   }, 1000);
+
+  // Firefox は、拡張機能を再読み込みすると、古いスクリプトを止めて(上の orphanCheck も動かない)、開いているタブに新しいものを入れ直す。
+  // 前の Muse Helper が足した要素が残って二重になるので、印のあるページなら、書きかけの文章を預けて読み込み直す
+  if (MuseHelper.FIREFOX) {
+    const MARK = 'data-muse-helper-loaded';
+    const root = document.documentElement;
+    if (!root.hasAttribute(MARK)) root.setAttribute(MARK, '');
+    else if (MuseHelper.stashComposer()) {
+      // 読み込み直すまでの間に、このページの drafts.js が預けた文章を取り出すことがあるので、離れるときにもう一度預ける
+      window.addEventListener('pagehide', () => MuseHelper.stashComposer());
+      location.reload();
+    }
+  }
 
   // アシスタントの名前を覚える(画面上部のアバターの aria-label。なければタブの名前「チャット — ロチェ」)
   function learnAssistant() {

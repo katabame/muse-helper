@@ -1,6 +1,6 @@
 # Muse Helper
 
-muse.ai(Muse のデスクトップ Web 版)向けの Chrome 拡張機能(Manifest V3)。リポジトリは `katabame/muse-helper`。
+muse.ai(Muse のデスクトップ Web 版)向けの Chrome 拡張機能(Manifest V3)。同じフォルダのまま Firefox(140 以降)でも動くようにする。リポジトリは `katabame/muse-helper`。
 機能・仕組み・制約は README.md にまとまっている。
 
 ## やりとり
@@ -56,6 +56,11 @@ muse.ai(Muse のデスクトップ Web 版)向けの Chrome 拡張機能(Manifes
 - 保存するキー(`muse…`)を足したら、`common.js` のバックアップの `VOLATILE`(使っているうちに変わるデータ)と `LABELS`(バックアップの画面に出す名前)にも入れるかを決める。入れないと、更新のあとに「更新前に戻す」かを聞かれたり、「そのほかの設定」にまとめられたりする。文章・名前・ID が入るキーなら、`settings.js` の `SUMMARIES`(「保存データをコピー」「診断情報をコピー」で、件数や文字数だけにするもの)にも足す。
 - メッセージの本文を読むときは、`common.js` の `M.messageText`・`M.messageWalker`・`M.farText` を使う。Muse は、画面から上下に 1000px より離れたメッセージの中身を描かず、空の箱(`M.BOX`)と見えない文字(`M.FAR`。画像やカードだけのメッセージにはない)に置き換えるため。描かれていないかどうかは `M.isBoxed` で見分ける。メッセージの要素の高さを変えるもの(中に足す表示・拡大・折りたたみなど)は、箱になっても高さが同じになるようにする(例: `timestamps.js` の `onBoxed`、`layout.js`)。
 - Muse のダイアログを動かせる・たためるようにするときは、`titlebar.js` の `M.titleBar` と `M.freeDialog` を使う(例: `muse-dialogs.js`)。ダイアログの中で開く一覧(選択肢など)がダイアログの裏に隠れないよう、`titlebar.js` の z-index の対象にも入っているかを確かめる。
+- Firefox でも動くようにする。Chrome だけの API は、使えるかを確かめてから使う(ブラウザで分けるしかないときだけ `M.FIREFOX`)。
+  - `background.js` は、Chrome では service worker、Firefox では `manifest.json` の `background.scripts` で動く。読み込むファイルを足すときは、`importScripts` と `scripts` の両方に足す。
+  - Firefox にはフォルダを選ぶ `showDirectoryPicker` がないので、フォルダへの自動更新は出さない(`M.canPickFolder`)。
+  - Firefox は、拡張機能を再読み込みすると開いているタブにスクリプトを入れ直す。前の要素と二重にならないよう、`content.js` が印(`data-muse-helper-loaded`)を見てページを読み込み直す。
+  - 確かめるときは普段のプロファイルを使わず、新しい空のプロファイルで起動する(`firefox --headless --profile <空のフォルダ> --remote-debugging-port=0` と WebDriver BiDi の `webExtension.install`)。
 - 動作の確認は Claude in Chrome で muse.ai を開いて行う。デベロッパーモードがオンなので、ファイルを保存すると拡張機能と muse.ai のタブが数秒で自動で読み込み直される。
 - 確認のときは、メッセージの送信・設定の変更・ファイルの保存など、利用者のデータが変わる操作はしない(必要なら先に聞く)。
 - 入力欄に文字を入れて確かめる(スラッシュコマンドの一覧・プレビューなど)ときは、textarea の値を `HTMLTextAreaElement.prototype` の value の setter で入れ、React の props(`__reactProps$…`)の `onChange` を直接呼ぶ。input イベントを出さないので、下書きは保存されない。入れる前に入力欄が空であることを確かめ、終わったらページを読み込み直して空に戻す。開いたタブは閉じる。

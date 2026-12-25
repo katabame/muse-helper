@@ -1,5 +1,6 @@
 // GitHub の新しい版(リリース。上級者モードで開発版(main)にもできる)を1時間ごと(変更可)に確認し、結果を chrome.storage に保存する。
-importScripts('common.js');
+// Firefox は service worker の代わりに manifest の background.scripts(common.js が先)で動くので、importScripts がない
+if (typeof importScripts === 'function') importScripts('common.js');
 const { UPDATE_KEY, API_LATEST, ADVANCED_KEY } = MuseHelper;
 const ALARM = 'museUpdateCheck';
 // 消した機能のデータを消す(起動のたびに。バックアップから戻したときに入っても、次の起動で消える)

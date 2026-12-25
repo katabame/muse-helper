@@ -15,7 +15,11 @@
     { "resources": ["icons/icon16.png"], "matches": ["https://muse.ai/*"] }
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "scripts": ["common.js", "background.js"]
+  },
+  "browser_specific_settings": {
+    "gecko": { "id": "muse-helper@katabame", "strict_min_version": "140.0" }
   },
   "content_scripts": [
     {
